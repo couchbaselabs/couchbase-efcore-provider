@@ -303,9 +303,24 @@ public class CouchbaseDatabaseWrapper : Database
                      && e.EntityType.FindOwnership() is { IsUnique: false }))
         {
             var ownership = entry.EntityType.FindOwnership()!;
-            if (GeneratedKeyProperty(entry.EntityType, ownership) is not { } keyProperty
-                || !entry.HasTemporaryValue(keyProperty)
-                || ownership.PrincipalToDependent is not { } navigation
+            if (GeneratedKeyProperty(entry.EntityType, ownership) is not ({ } keyProperty, var containsOwnerKey)
+                || !entry.HasTemporaryValue(keyProperty))
+            {
+                continue;
+            }
+
+            if (!containsOwnerKey)
+            {
+                // The values are unique only within one owner, so without the owner's key they would
+                // collide. Throw before anything is written.
+                throw new InvalidOperationException(
+                    $"The key of the owned type '{entry.EntityType.DisplayName()}' is the generated " +
+                    $"property '{keyProperty.Name}' without the owner's key, and the Couchbase provider " +
+                    "generates these values only within one owner. Set the key values yourself, or " +
+                    "include the owner's key in the key (the default for OwnsMany).");
+            }
+
+            if (ownership.PrincipalToDependent is not { } navigation
                 || entry is not InternalEntityEntry itemEntry
                 || itemEntry.StateManager.FindPrincipal(itemEntry, ownership) is not { } ownerEntry)
             {
@@ -357,17 +372,23 @@ public class CouchbaseDatabaseWrapper : Database
     }
 
     // The key property of an owned collection item that EF Core generates: the one key property that
-    // is not part of the foreign key to the owner, if it is a generated int or long. The key must
-    // contain the whole foreign key, because the values are only unique within one owner.
-    private static IProperty? GeneratedKeyProperty(IEntityType itemType, IForeignKey ownership)
+    // is not part of the foreign key to the owner, if it is a generated integer. A value that does not
+    // fit the type throws in Convert.ChangeType, before the write. ContainsOwnerKey is whether the
+    // key also contains the whole foreign key, which it must, because the values are unique only
+    // within one owner.
+    private static (IProperty Property, bool ContainsOwnerKey)? GeneratedKeyProperty(IEntityType itemType, IForeignKey ownership)
         => itemType.FindPrimaryKey() is { } key
-           && ownership.Properties.All(key.Properties.Contains)
            && key.Properties.Where(p => !ownership.Properties.Contains(p)).ToList() is [var property]
            && property.ValueGenerated != ValueGenerated.Never
-           && (Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType) is var type
-           && (type == typeof(int) || type == typeof(long))
-            ? property
+           && IntegerKeyTypes.Contains(Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType)
+            ? (property, ownership.Properties.All(key.Properties.Contains))
             : null;
+
+    private static readonly HashSet<Type> IntegerKeyTypes =
+    [
+        typeof(int), typeof(long), typeof(short), typeof(byte),
+        typeof(uint), typeof(ulong), typeof(ushort), typeof(sbyte),
+    ];
 
     private static bool IsClrDefault(object? value, Type clrType)
         => value is null || (clrType.IsValueType && value.Equals(Activator.CreateInstance(clrType)));

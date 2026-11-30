@@ -110,6 +110,17 @@ public class CouchbaseOwnedCollectionSaveTests
         Assert.Equal(await AttachAddAndSave(emptySaveFirst: false), await AttachAddAndSave(emptySaveFirst: true));
     }
 
+    [Fact]
+    public async Task AGeneratedKeyWithoutTheOwnerKey_ThrowsBeforeTheWrite()
+    {
+        await using var ctx = new OrderContext();
+        ctx.Orders.Add(new Order { Id = 1, Parts = [new() { Name = "a" }, new() { Name = "b" }] });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => ctx.SaveChangesAsync());
+
+        Assert.Empty(ctx.Client.Writes);
+    }
+
     // The items of an owned collection in a written document.
     private static JsonElement[] Items(Write write, string navigation)
     {
@@ -176,6 +187,13 @@ public class CouchbaseOwnedCollectionSaveTests
         public int Id { get; set; }
         public List<Line> Lines { get; set; } = [];
         public List<Tag> Tags { get; set; } = [];
+        public List<Part> Parts { get; set; } = [];
+    }
+
+    private class Part
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = string.Empty;
     }
 
     private class Line
@@ -211,6 +229,7 @@ public class CouchbaseOwnedCollectionSaveTests
                 b.Property(o => o.Id).ValueGeneratedNever();
                 b.OwnsMany(o => o.Lines);
                 b.OwnsMany(o => o.Tags);
+                b.OwnsMany(o => o.Parts, p => p.HasKey(x => x.Id));
             });
     }
 }

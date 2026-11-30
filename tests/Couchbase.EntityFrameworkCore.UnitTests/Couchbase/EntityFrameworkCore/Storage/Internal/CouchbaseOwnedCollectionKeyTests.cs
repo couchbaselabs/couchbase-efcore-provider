@@ -119,20 +119,31 @@ public class CouchbaseOwnedCollectionKeyTests
     }
 
     [Fact]
-    public void AKeyOfTheGeneratedPropertyAlone_IsLeftAlone()
+    public void AGeneratedKeyWithoutTheOwnerKey_Throws()
     {
         // Values are unique only within one owner, so they cannot be a key without the owner's key.
         using var ctx = OrderContext.Create(json: false);
         var order = new Order { Id = 1, Parts = [new() { Name = "a" }, new() { Name = "b" }] };
         ctx.Orders.Add(order);
 
-        AssignKeys(ctx);
-
-        Assert.All(order.Parts, p => Assert.True(ctx.Entry(p).Property(nameof(Part.Id)).IsTemporary));
+        var ex = Assert.Throws<InvalidOperationException>(() => AssignKeys(ctx));
+        Assert.Contains("'Id' without the owner's key", ex.Message);
     }
 
     [Fact]
-    public void AKeyOfASmallIntegerType_IsLeftAlone()
+    public void AKeyWithoutTheOwnerKeyThatTheApplicationSet_IsKept()
+    {
+        using var ctx = OrderContext.Create(json: false);
+        var order = new Order { Id = 1, Parts = [new() { Id = 7, Name = "a" }, new() { Id = 9, Name = "b" }] };
+        ctx.Orders.Add(order);
+
+        Save(ctx);
+
+        Assert.Equal([7, 9], order.Parts.Select(p => p.Id));
+    }
+
+    [Fact]
+    public void AKeyOfASmallIntegerType_GetsValues()
     {
         using var ctx = OrderContext.Create(json: false);
         var order = new Order { Id = 1, Badges = [new() { Name = "a" }, new() { Name = "b" }] };
@@ -140,7 +151,7 @@ public class CouchbaseOwnedCollectionKeyTests
 
         AssignKeys(ctx);
 
-        Assert.All(order.Badges, b => Assert.True(ctx.Entry(b).Property(nameof(Badge.Id)).IsTemporary));
+        Assert.Equal([(short)1, (short)2], order.Badges.Select(b => b.Id));
     }
 
     // What SaveChangesAsync does around the write: detect changes, assign the keys, then accept the
