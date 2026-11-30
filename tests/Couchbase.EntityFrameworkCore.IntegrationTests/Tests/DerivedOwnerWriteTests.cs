@@ -7,11 +7,9 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 namespace Couchbase.EntityFrameworkCode.IntegrationTests.Tests;
 
 /// <summary>
-/// A derived entity (TPH) with an owned type declared on its base type used to be written twice in
-/// one save: an insert and an upsert sent at the same time, so an add failed with
-/// <c>DocumentExistsException</c> whenever the upsert landed first. The unit tests in
-/// <c>CouchbaseOwnerWriteTests</c> check the single write deterministically; this checks the round
-/// trip on a cluster, reading the documents directly.
+/// Saves and updates a derived entity (TPH) with an owned type declared on its base type on a
+/// cluster, and reads the documents directly. <c>CouchbaseOwnerWriteTests</c> checks the planned
+/// writes.
 /// </summary>
 [Collection(CouchbaseTestingCollection.Name)]
 public class DerivedOwnerWriteTests(BloggingFixture fixture)
@@ -107,8 +105,8 @@ public class DerivedOwnerWriteTests(BloggingFixture fixture)
         public Collar Collar { get; set; } = null!;
     }
 
-    // Its own type and property name, and the test reads the documents directly, so it does not
-    // depend on how owned types map to document fields (CBEF-136).
+    // The asserts read the owned values as flat document fields (Text, Color). CBEF-136 plans to
+    // prefix owned fields (for example Tag_Text), so these asserts change with it.
     public class Collar
     {
         public string Color { get; set; } = string.Empty;
