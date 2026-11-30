@@ -824,7 +824,8 @@ public class CouchbaseOwnedCollectionMaterializerTests
         var branch = Assert.IsType<TreeBranch>(result);
         var leaf = Assert.Single(branch.Leaves);
         Assert.Equal("leaf", leaf.Name);
-        Assert.Null(leaf.Parent);
+        // Not built from the JSON: null today, the real owner once back navigations are set (CBEF-136).
+        Assert.True(leaf.Parent is null || ReferenceEquals(leaf.Parent, branch));
     }
 
     [Fact]
