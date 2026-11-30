@@ -7,9 +7,8 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 namespace Couchbase.EntityFrameworkCode.IntegrationTests.Tests;
 
 /// <summary>
-/// An <c>OwnsMany</c> collection whose item type has no key of its own: EF Core keys each item by
-/// its owner's key plus an integer it generates. Saving two or more items used to throw "already
-/// being tracked" after the document was written, because the generated value was never set.
+/// Saves, reads and adds to an <c>OwnsMany</c> collection whose item type has no key of its own
+/// (EF Core keys each item by its owner's key plus an integer it generates), on a cluster.
 /// </summary>
 [Collection(CouchbaseTestingCollection.Name)]
 public class OwnedCollectionKeyTests(BloggingFixture fixture)

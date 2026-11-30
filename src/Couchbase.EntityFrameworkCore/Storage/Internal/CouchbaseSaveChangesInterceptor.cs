@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using Couchbase.EntityFrameworkCore.Extensions;
 using Couchbase.EntityFrameworkCore.Query.Internal;
@@ -105,6 +106,7 @@ public class CouchbaseSaveChangesInterceptor : SaveChangesInterceptor
         if (eventData.Context != null)
         {
             MarkOwnersWithReplacedCollections(eventData.Context);
+            RecordRootsToWrite(eventData.Context);
 
             if (IsTransactionActive(eventData.Context))
             {
@@ -122,6 +124,7 @@ public class CouchbaseSaveChangesInterceptor : SaveChangesInterceptor
         if (eventData.Context != null)
         {
             MarkOwnersWithReplacedCollections(eventData.Context);
+            RecordRootsToWrite(eventData.Context);
 
             if (IsTransactionActive(eventData.Context))
             {
@@ -261,32 +264,61 @@ public class CouchbaseSaveChangesInterceptor : SaveChangesInterceptor
         return false;
     }
 
-    // After a successful save, record the current collection reference and item values again, so
-    // later saves do not see a stale mismatch from the just-written state. An owner added in this
-    // context has no snapshot yet (the query path records one only for entities it reads), so one
-    // is created here; otherwise later changes to its collections would not be saved.
+    // The roots this save writes, with an owned collection. Recorded before the save, because after
+    // it every saved entry is Unchanged.
+    private static void RecordRootsToWrite(DbContext context)
+    {
+        // Changes were just detected; do not detect them again.
+        var autoDetect = context.ChangeTracker.AutoDetectChangesEnabled;
+        context.ChangeTracker.AutoDetectChangesEnabled = false;
+        var roots = new List<EntityEntry>();
+        try
+        {
+            foreach (var entry in context.ChangeTracker.Entries())
+            {
+                if (entry.Metadata.IsOwned()) continue;
+                if (entry.State is not (EntityState.Added or EntityState.Modified)) continue;
+                if (OwnedCollectionNavigations(entry.Metadata).Count == 0) continue;
+                roots.Add(entry);
+            }
+        }
+        finally
+        {
+            context.ChangeTracker.AutoDetectChangesEnabled = autoDetect;
+        }
+
+        _rootsToWrite.AddOrUpdate(context, roots);
+    }
+
+    // After a successful save, record the collection reference and item values of the roots it wrote,
+    // so later saves compare with what is now stored. A root added in this context has no snapshot
+    // yet (the query path records one only for entities it reads), so one is created here. A root
+    // this save did not write keeps its snapshot, or has none (an attached root, see CBEF-136).
     private static void RefreshOwnedCollectionSnapshots(DbContext context)
     {
-        foreach (var entry in context.ChangeTracker.Entries())
+        if (!_rootsToWrite.TryGetValue(context, out var roots)) return;
+        _rootsToWrite.Remove(context);
+
+        foreach (var entry in roots)
         {
-            if (entry.Metadata.IsOwned()) continue;
             if (entry.State != EntityState.Unchanged) continue;
-
-            var ownedCollections = OwnedCollectionNavigations(entry.Metadata);
-            if (ownedCollections.Count == 0) continue;
-
-            Snapshot.Record(entry.Entity, ownedCollections, isTracking: true);
+            Snapshot.Record(entry.Entity, OwnedCollectionNavigations(entry.Metadata), isTracking: true);
         }
     }
+
+    private static readonly ConditionalWeakTable<DbContext, List<EntityEntry>> _rootsToWrite = new();
 
     private static readonly CouchbaseCollectionSnapshot Snapshot = new();
 
     // The owned collections whose changes are detected: those the snapshot can read, through the
-    // property or, for a field-only navigation, the field.
+    // property or, for a field-only navigation, the field. Cached per entity type; metadata is
+    // immutable.
     private static IReadOnlyList<INavigation> OwnedCollectionNavigations(IEntityType entityType)
-        => entityType.GetNavigations()
+        => _ownedCollectionsCache.GetOrAdd(entityType, static t => t.GetNavigations()
             .Where(n => n.IsOwnedChild() && n.IsCollection && (n.PropertyInfo != null || n.FieldInfo != null))
-            .ToList();
+            .ToList());
+
+    private static readonly ConcurrentDictionary<IEntityType, IReadOnlyList<INavigation>> _ownedCollectionsCache = new();
 
     // Reads a value the way CouchbaseCollectionSnapshot.Record does: the property, else the field.
     private static object? GetValue(IPropertyBase property, object instance)

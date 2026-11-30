@@ -335,7 +335,9 @@ public class CouchbaseDatabaseWrapper : Database
                 .Max() + 1;
 
             var clrType = Nullable.GetUnderlyingType(keyProperty.ClrType) ?? keyProperty.ClrType;
-            foreach (var e in itemEntries.Where(e => e.HasTemporaryValue(keyProperty)))
+            // Only added items: an attached item is Unchanged with a temporary key, and a new value
+            // would make it Modified with a key EF Core does not allow to change.
+            foreach (var e in itemEntries.Where(e => e.EntityState == EntityState.Added && e.HasTemporaryValue(keyProperty)))
             {
                 var value = Convert.ChangeType(next++, clrType);
                 if (keyProperty.IsShadowProperty())

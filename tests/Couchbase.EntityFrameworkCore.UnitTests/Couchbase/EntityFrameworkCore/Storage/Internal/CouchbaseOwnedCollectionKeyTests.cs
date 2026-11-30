@@ -144,7 +144,7 @@ public class CouchbaseOwnedCollectionKeyTests
     }
 
     // What SaveChangesAsync does around the write: detect changes, assign the keys, then accept the
-    // changes. Change detection after that is what threw before the keys were assigned.
+    // changes.
     private static void Save(DbContext ctx)
     {
         AssignKeys(ctx);

@@ -77,6 +77,39 @@ public class CouchbaseOwnedCollectionSaveTests
         Assert.Equal([1, 2], order.Lines.Select(l => (int)ctx.Entry(l).Property("Id").CurrentValue!));
     }
 
+    [Fact]
+    public async Task AttachedItems_KeepTheirKeysWhenAnItemIsAdded()
+    {
+        await using var ctx = new OrderContext();
+        var order = new Order { Id = 1, Lines = [new() { Sku = "a" }, new() { Sku = "b" }] };
+        ctx.Orders.Attach(order);
+        var attached = order.Lines.Select(l => ctx.Entry(l)).ToList();
+
+        order.Lines.Add(new Line { Sku = "c" });
+        await ctx.SaveChangesAsync();
+
+        Assert.All(attached, e => Assert.Equal(EntityState.Unchanged, e.State));
+        await ctx.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task AnEmptySaveAfterAttach_DoesNotChangeWhatALaterSaveWrites()
+    {
+        async Task<string[]> AttachAddAndSave(bool emptySaveFirst)
+        {
+            await using var ctx = new OrderContext();
+            var order = new Order { Id = 1, Lines = [new() { Sku = "a" }] };
+            ctx.Orders.Attach(order);
+            if (emptySaveFirst) await ctx.SaveChangesAsync();
+
+            order.Lines.Add(new Line { Sku = "b" });
+            await ctx.SaveChangesAsync();
+            return ctx.Client.Writes.Select(w => $"{w.Kind} {JsonSerializer.Serialize(w.Document)}").ToArray();
+        }
+
+        Assert.Equal(await AttachAddAndSave(emptySaveFirst: false), await AttachAddAndSave(emptySaveFirst: true));
+    }
+
     // The items of an owned collection in a written document.
     private static JsonElement[] Items(Write write, string navigation)
     {
