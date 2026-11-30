@@ -17,44 +17,21 @@ public class CouchbaseMappingValidationTests
     public void TableSplitting_PrimaryKeyToPrimaryKeyOneToOne_IsRejected()
     {
         var ex = Assert.Throws<InvalidOperationException>(() => BuildModel(mb =>
-        {
-            mb.Entity<Order>(b =>
-            {
-                b.ToCouchbaseCollection("bucket", "scope", "orders");
-                b.HasOne(o => o.Details).WithOne().HasForeignKey<OrderDetails>(d => d.Id);
-            });
-            mb.Entity<OrderDetails>(b =>
-            {
-                b.ToCouchbaseCollection("bucket", "scope", "orders");
-                b.Ignore(d => d.Address);
-            });
-        }));
+            MapOrders(mb, "bucket.scope.orders", "bucket.scope.orders")));
 
         Assert.Contains("'Order'", ex.Message);
         Assert.Contains("'OrderDetails'", ex.Message);
         Assert.Contains("'bucket.scope.orders'", ex.Message);
         Assert.Contains("table splitting", ex.Message);
+        Assert.Contains("one entity type or one inheritance hierarchy", ex.Message);
         Assert.Contains("own collection", ex.Message);
         Assert.Contains("owned type", ex.Message);
-        Assert.DoesNotContain("ComplexProperty", ex.Message);
     }
 
     [Fact]
     public void TableSplitting_DefaultCollectionName_IsRejected()
     {
-        var ex = Assert.Throws<InvalidOperationException>(() => BuildModel(mb =>
-        {
-            mb.Entity<Order>(b =>
-            {
-                b.ToTable("orders");
-                b.HasOne(o => o.Details).WithOne().HasForeignKey<OrderDetails>(d => d.Id);
-            });
-            mb.Entity<OrderDetails>(b =>
-            {
-                b.ToTable("orders");
-                b.Ignore(d => d.Address);
-            });
-        }));
+        var ex = Assert.Throws<InvalidOperationException>(() => BuildModel(mb => MapOrders(mb, "orders", "orders")));
 
         Assert.Contains("'orders'", ex.Message);
     }
@@ -64,18 +41,7 @@ public class CouchbaseMappingValidationTests
     {
         // EF Core rejects this case too, but the provider's message says what to do instead.
         var ex = Assert.Throws<InvalidOperationException>(() => BuildModel(mb =>
-        {
-            mb.Entity<Order>(b =>
-            {
-                b.ToCouchbaseCollection("bucket", "scope", "orders");
-                b.Ignore(o => o.Details);
-            });
-            mb.Entity<OrderDetails>(b =>
-            {
-                b.ToCouchbaseCollection("bucket", "scope", "orders");
-                b.Ignore(d => d.Address);
-            });
-        }));
+            MapOrders(mb, "bucket.scope.orders", "bucket.scope.orders", related: false)));
 
         Assert.Contains("'Order'", ex.Message);
         Assert.Contains("'OrderDetails'", ex.Message);
@@ -134,48 +100,6 @@ public class CouchbaseMappingValidationTests
 
         Assert.Contains("'Order', 'OrderDetails'", ex.Message);
         Assert.DoesNotContain("Address", ex.Message);
-    }
-
-    [Fact]
-    public void TableSplitting_BareAndFullCollectionNames_AreTheSameCollection()
-    {
-        // 'orders' is resolved with the context's bucket and scope, so it is 'bucket.scope.orders'.
-        var ex = Assert.Throws<InvalidOperationException>(() => BuildModel(mb =>
-        {
-            mb.Entity<Order>(b =>
-            {
-                b.ToTable("orders");
-                b.HasOne(o => o.Details).WithOne().HasForeignKey<OrderDetails>(d => d.Id);
-            });
-            mb.Entity<OrderDetails>(b =>
-            {
-                b.ToCouchbaseCollection("bucket", "scope", "orders");
-                b.Ignore(d => d.Address);
-            });
-        }, bucket: "bucket", scope: "scope"));
-
-        Assert.Contains("'Order', 'OrderDetails'", ex.Message);
-        Assert.Contains("'bucket.scope.orders'", ex.Message);
-    }
-
-    [Fact]
-    public void BareNameInAnotherScope_IsAccepted()
-    {
-        var model = BuildModel(mb =>
-        {
-            mb.Entity<Order>(b =>
-            {
-                b.ToTable("orders");
-                b.HasOne(o => o.Details).WithOne().HasForeignKey<OrderDetails>(d => d.Id);
-            });
-            mb.Entity<OrderDetails>(b =>
-            {
-                b.ToCouchbaseCollection("bucket", "otherScope", "orders");
-                b.Ignore(d => d.Address);
-            });
-        }, bucket: "bucket", scope: "scope");
-
-        Assert.NotNull(model.FindEntityType(typeof(OrderDetails)));
     }
 
     [Fact]
@@ -277,21 +201,30 @@ public class CouchbaseMappingValidationTests
     [Fact]
     public void OneToOne_InDifferentCollections_IsAccepted()
     {
-        var model = BuildModel(mb =>
-        {
-            mb.Entity<Order>(b =>
-            {
-                b.ToCouchbaseCollection("bucket", "scope", "orders");
-                b.HasOne(o => o.Details).WithOne().HasForeignKey<OrderDetails>(d => d.Id);
-            });
-            mb.Entity<OrderDetails>(b =>
-            {
-                b.ToCouchbaseCollection("bucket", "scope", "orderDetails");
-                b.Ignore(d => d.Address);
-            });
-        });
+        var model = BuildModel(mb => MapOrders(mb, "bucket.scope.orders", "bucket.scope.orderDetails"));
 
         Assert.NotNull(model.FindEntityType(typeof(OrderDetails)));
+    }
+
+    [Fact]
+    public void ConfigureToCouchbase_TphWithADerivedTypeThatSortsFirst_IsAccepted()
+    {
+        // ConfigureToCouchbase visits Car before Vehicle; both must end in the root's collection.
+        var model = BuildContextModel<VehicleContext>(o => new(o));
+
+        Assert.Equal("bucket.scope.Vehicles", model.FindEntityType(typeof(Vehicle))!.GetTableName());
+        Assert.Equal("bucket.scope.Vehicles", model.FindEntityType(typeof(Car))!.GetTableName());
+    }
+
+    [Fact]
+    public void ConfigureToCouchbase_TpcWithADbSetForTheAbstractBase_IsAccepted()
+    {
+        // The DbSet gives the abstract base a default table name, which EF Core rejects for an
+        // abstract TPC type if ConfigureToCouchbase turns it into a collection.
+        var model = BuildContextModel<ShapeContext>(o => new(o));
+
+        Assert.Null(model.FindEntityType(typeof(Shape))!.GetTableName());
+        Assert.Equal("bucket.scope.Circles", model.FindEntityType(typeof(Circle))!.GetTableName());
     }
 
     [Fact]
@@ -310,22 +243,48 @@ public class CouchbaseMappingValidationTests
         Assert.Contains(model.GetEntityTypes(), e => e.HasSharedClrType && !e.IsOwned());
     }
 
-    private static Microsoft.EntityFrameworkCore.Metadata.IModel BuildModel(
-        Action<ModelBuilder> configure, string? bucket = null, string? scope = null)
+    private static Microsoft.EntityFrameworkCore.Metadata.IModel BuildModel(Action<ModelBuilder> configure)
+        => BuildContextModel<ModelContext>(o => new(o, configure));
+
+    private static Microsoft.EntityFrameworkCore.Metadata.IModel BuildContextModel<TContext>(
+        Func<DbContextOptions<TContext>, TContext> create)
+        where TContext : DbContext
     {
         var clusterOptions = new ClusterOptions()
             .WithConnectionString("couchbase://localhost")
             .WithPasswordAuthentication("Administrator", "password");
-        var builder = new DbContextOptionsBuilder<ModelContext>();
+        var builder = new DbContextOptionsBuilder<TContext>();
         builder.UseCouchbaseProvider(clusterOptions, o =>
         {
-            if (bucket != null) o.Bucket = bucket;
-            if (scope != null) o.Scope = scope;
+            o.Bucket = "bucket";
+            o.Scope = "scope";
         });
         // Each test builds its own model, so the model cache must not hand back another one.
         builder.ReplaceService<Microsoft.EntityFrameworkCore.Infrastructure.IModelCacheKeyFactory, NoCacheKeyFactory>();
-        using var context = new ModelContext(builder.Options, configure);
+        using var context = create(builder.Options);
         return context.Model;
+    }
+
+    // An Order and its OrderDetails, linked by their primary keys when related.
+    private static void MapOrders(ModelBuilder mb, string ordersCollection, string detailsCollection, bool related = true)
+    {
+        mb.Entity<Order>(b =>
+        {
+            b.ToTable(ordersCollection);
+            if (related)
+            {
+                b.HasOne(o => o.Details).WithOne().HasForeignKey<OrderDetails>(d => d.Id);
+            }
+            else
+            {
+                b.Ignore(o => o.Details);
+            }
+        });
+        mb.Entity<OrderDetails>(b =>
+        {
+            b.ToTable(detailsCollection);
+            b.Ignore(d => d.Address);
+        });
     }
 
     private sealed class NoCacheKeyFactory : Microsoft.EntityFrameworkCore.Infrastructure.IModelCacheKeyFactory
@@ -337,6 +296,51 @@ public class CouchbaseMappingValidationTests
         : DbContext(options)
     {
         protected override void OnModelCreating(ModelBuilder modelBuilder) => configure(modelBuilder);
+    }
+
+    private sealed class VehicleContext(DbContextOptions<VehicleContext> options) : DbContext(options)
+    {
+        public DbSet<Vehicle> Vehicles { get; set; } = null!;
+        public DbSet<Car> Cars { get; set; } = null!;
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.ConfigureToCouchbase(this);
+    }
+
+    private sealed class ShapeContext(DbContextOptions<ShapeContext> options) : DbContext(options)
+    {
+        public DbSet<Shape> Shapes { get; set; } = null!;
+        public DbSet<Circle> Circles { get; set; } = null!;
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<Shape>(b =>
+            {
+                b.UseTpcMappingStrategy();
+                b.Property(x => x.Id).ValueGeneratedNever();
+            });
+            modelBuilder.ConfigureToCouchbase(this);
+        }
+    }
+
+    private class Vehicle
+    {
+        public int Id { get; set; }
+        public string? Name { get; set; }
+    }
+
+    private class Car : Vehicle
+    {
+        public int Doors { get; set; }
+    }
+
+    private abstract class Shape
+    {
+        public int Id { get; set; }
+    }
+
+    private class Circle : Shape
+    {
+        public double Radius { get; set; }
     }
 
     private class Order

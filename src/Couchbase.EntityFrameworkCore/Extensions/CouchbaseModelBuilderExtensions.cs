@@ -7,6 +7,7 @@ using Couchbase.EntityFrameworkCore.Metadata;
 using Couchbase.EntityFrameworkCore.Metadata.Conventions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace Couchbase.EntityFrameworkCore.Extensions;
 
@@ -46,6 +47,14 @@ public static class CouchbaseModelBuilderExtensions
         {
             // Skip owned types - they are embedded in their owner's document
             if (entityType.IsOwned()) continue;
+
+            // An abstract type in a TPC hierarchy has no collection: only concrete types are stored,
+            // and EF Core rejects a collection for it. Call UseTpcMappingStrategy before this method.
+            if (entityType.IsAbstract()
+                && entityType.GetRootType().GetMappingStrategy() == RelationalAnnotationNames.TpcMappingStrategy)
+            {
+                continue;
+            }
 
             var tableName = entityType.GetTableName();
             if (tableName is null) continue;

@@ -183,7 +183,9 @@ See also [Querying](Queries.md) and [Configuration](configuration.md).
 * **Table-per-concrete-type (TPC) works for basic use.** Each concrete type is stored in its own
   collection. An abstract base type has no collection. Add, query, `Find`, update and delete work
   through the base type's `DbSet` and through each concrete type's `DbSet`. A query on the base
-  type reads all the collections of the hierarchy (`UNION ALL`). `OfType<T>()` works.
+  type reads all the collections of the hierarchy (`UNION ALL`). `OfType<T>()` works. With
+  `ConfigureToCouchbase`, call `UseTpcMappingStrategy()` first, so that an abstract base type gets
+  no collection.
 * **In a TPC hierarchy, keys must be unique across all the collections of the hierarchy.** The
   provider does not check this. If two concrete types have an entity with the same key, both
   documents are saved, and a no-tracking query on the base type returns both. Integer keys that the
@@ -197,9 +199,7 @@ See also [Querying](Queries.md) and [Configuration](configuration.md).
 * **The provider rejects such a model when the model is built.** The error is an
   `InvalidOperationException` that names the entity types and the collection. The check applies to
   entity types that are not owned, have a primary key, and are not in the same inheritance hierarchy.
-  A one-to-one relationship between the primary keys does not change this. A bare collection name
-  is the collection with that name in the context's bucket and scope. So `orders` and
-  `bucket.scope.orders` are the same collection when the context uses that bucket and scope.
+  A one-to-one relationship between the primary keys does not change this.
 * **These mappings are not table splitting and are supported:** a TPH hierarchy in one collection,
   `OwnsOne` and `OwnsMany` owned types (they are stored in the owner's document), and the join entity
   of a many-to-many relationship in its own collection.

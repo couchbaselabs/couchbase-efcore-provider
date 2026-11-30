@@ -48,8 +48,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
   types that are not owned and not in one inheritance hierarchy to the same collection. The provider
   used to accept such a model. It then wrote one document per entity type with the same document key,
   so an insert failed with `DocumentExistsException` and an update overwrote the fields of the other
-  type. A bare collection name and the full `bucket.scope.collection` name of the same collection count
-  as the same collection. TPT (`UseTptMappingStrategy()`, or a derived type in a different collection
+  type. TPT (`UseTptMappingStrategy()`, or a derived type in a different collection
   than its base type) was also accepted. Its queries join the base collection, which the provider never
   wrote to, so they returned nothing. Now the model fails to build with an `InvalidOperationException`
   that names the entity types and the collections. For table splitting, map each entity type to its
@@ -74,6 +73,9 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ### Fixed
 
+- **`ConfigureToCouchbase` no longer maps an abstract TPC base type to a collection.** With a `DbSet`
+  for the abstract base of a TPC hierarchy, `ConfigureToCouchbase` gave the base type a collection,
+  and EF Core then rejected the model. Call `UseTpcMappingStrategy()` before `ConfigureToCouchbase`.
 - **`Count()` with no predicate is exact under `RequestPlus`.** The query service answers a bare
   `COUNT(*)` from the collection's document count, which ignores the scan consistency and can be
   stale just after documents are deleted and inserted. When a query uses `RequestPlus` (the context

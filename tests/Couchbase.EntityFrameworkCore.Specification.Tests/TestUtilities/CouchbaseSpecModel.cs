@@ -74,15 +74,6 @@ public static class CouchbaseSpecModel
             }
         }
 
-        // Test-harness only: EMULATES the same fix for TPC. ConfigureToCouchbase also gives an
-        // abstract TPC base type a collection, which EF rejects (only concrete types are stored).
-        foreach (var entityType in modelBuilder.Model.GetEntityTypes()
-                     .Where(e => e.ClrType.IsAbstract
-                         && e.GetRootType().GetMappingStrategy() == RelationalAnnotationNames.TpcMappingStrategy))
-        {
-            entityType.SetTableName(null);
-        }
-
         // Test-harness only: EMULATES a fix for JsonPropertyNameConvention, which turns
         // [JsonPropertyName] into a column name even on JSON-mapped (ToJson) owned types. EF maps the
         // attribute to the JSON property name itself and rejects a property that has both.
