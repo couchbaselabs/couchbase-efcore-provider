@@ -49,6 +49,26 @@ public class CouchbaseMappingValidationTests
     }
 
     [Fact]
+    public void TpcTypeInAnotherTypesCollection_NamesTheConcreteType()
+    {
+        // The abstract TPC root has no collection, so the message names the concrete type.
+        var ex = Assert.Throws<InvalidOperationException>(() => BuildModel(mb =>
+        {
+            MapOrders(mb, "bucket.scope.orders", "bucket.scope.details", related: false);
+            mb.Entity<Shape>(b =>
+            {
+                b.UseTpcMappingStrategy();
+                b.ToTable((string?)null);
+                b.Property(x => x.Id).ValueGeneratedNever();
+            });
+            mb.Entity<Circle>().ToTable("bucket.scope.orders");
+        }));
+
+        Assert.Contains("'Circle', 'Order'", ex.Message);
+        Assert.DoesNotContain("Shape", ex.Message);
+    }
+
+    [Fact]
     public void SharedTypeEntityTypes_InTheOwnersCollection_AreRejected()
     {
         // The shape of EF Core's ComplexNavigationsSharedTypeQueryRelationalFixtureBase: shared-type

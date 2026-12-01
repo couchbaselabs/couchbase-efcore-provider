@@ -50,14 +50,17 @@ public class CouchbaseModelValidator : RelationalModelValidator
     {
         // Before the base check, which rejects some of these mappings with a message that does not
         // say what to do instead.
-        var roots = mappedTypes
+        var hierarchies = mappedTypes
             .Where(e => !e.IsOwned() && e.FindPrimaryKey() != null)
-            .Select(e => e.GetRootType())
-            .Distinct()
+            .GroupBy(e => e.GetRootType())
             .ToList();
-        if (roots.Count > 1)
+        if (hierarchies.Count > 1)
         {
-            var names = string.Join(", ", roots.Select(e => $"'{e.DisplayName()}'"));
+            // Name each hierarchy by its root when the root is in this collection (TPH). In TPC the
+            // root can be in another collection or in none, so name the types that are in this one.
+            var names = string.Join(", ", hierarchies
+                .SelectMany(g => g.Contains(g.Key) ? [g.Key] : g.AsEnumerable())
+                .Select(e => $"'{e.DisplayName()}'"));
             throw new InvalidOperationException(
                 $"The entity types {names} are mapped to the same collection '{storeObject.Name}'. "
                 + "The Couchbase provider does not support table splitting: it stores each entity as its own "

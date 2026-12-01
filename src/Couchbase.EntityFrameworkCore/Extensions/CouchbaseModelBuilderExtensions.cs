@@ -27,6 +27,10 @@ public static class CouchbaseModelBuilderExtensions
     /// <item>Collection: From the entity's table name (set via attribute or fluent API)</item>
     /// </list>
     /// </para>
+    /// <para>
+    /// Abstract types in a TPC hierarchy get no collection. Call <c>UseTpcMappingStrategy</c> before
+    /// this method, or the abstract type is mapped to a collection and the model is rejected.
+    /// </para>
     /// </remarks>
     /// <param name="modelBuilder">The model builder.</param>
     /// <param name="dbContext">The DbContext to get bucket/scope configuration from.</param>
