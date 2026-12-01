@@ -106,7 +106,6 @@ public class CouchbaseSaveChangesInterceptor : SaveChangesInterceptor
         if (eventData.Context != null)
         {
             MarkOwnersWithReplacedCollections(eventData.Context);
-            RecordRootsToWrite(eventData.Context);
 
             if (IsTransactionActive(eventData.Context))
             {
@@ -124,7 +123,6 @@ public class CouchbaseSaveChangesInterceptor : SaveChangesInterceptor
         if (eventData.Context != null)
         {
             MarkOwnersWithReplacedCollections(eventData.Context);
-            RecordRootsToWrite(eventData.Context);
 
             if (IsTransactionActive(eventData.Context))
             {
@@ -177,6 +175,8 @@ public class CouchbaseSaveChangesInterceptor : SaveChangesInterceptor
     // For each tracked Unchanged/Detached root entity whose OwnsMany collection has changed
     // (reference replaced, items added/removed, or item property mutated), mark it as Modified
     // so EF Core includes it in GetEntriesToSave and our SaveChangesAsync rewrites the document.
+    // Also records the roots with an owned collection that this save writes (Added or Modified),
+    // for RefreshOwnedCollectionSnapshots: after the save, every saved entry is Unchanged.
     //
     // EF Core calls this interceptor before it detects changes, so detect them first (when the
     // application has not turned that off) and then disable AutoDetectChanges for the loop so
@@ -189,47 +189,64 @@ public class CouchbaseSaveChangesInterceptor : SaveChangesInterceptor
             context.ChangeTracker.DetectChanges();
         }
 
+        var roots = new List<EntityEntry>();
         context.ChangeTracker.AutoDetectChangesEnabled = false;
         try
         {
             foreach (var entry in context.ChangeTracker.Entries())
             {
                 if (entry.Metadata.IsOwned()) continue;
-                if (entry.State is not (EntityState.Unchanged or EntityState.Detached)) continue;
+                var navigations = OwnedCollectionNavigations(entry.Metadata);
+                if (navigations.Count == 0) continue;
 
-                var owner = entry.Entity;
-                if (!OwnedCollectionSnapshot.OriginalRefs.TryGetValue(owner, out var origRefs)) continue;
-
-                OwnedCollectionSnapshot.OriginalItems.TryGetValue(owner, out var origItems);
-
-                foreach (var nav in OwnedCollectionNavigations(entry.Metadata))
+                if (entry.State is EntityState.Unchanged or EntityState.Detached)
                 {
-                    if (!origRefs.TryGetValue(nav.Name, out var origRef)) continue;
+                    MarkIfCollectionChanged(entry, navigations);
+                }
 
-                    var current = GetValue(nav, owner);
-
-                    // Reference replaced (e.g. customer.ContactMethods = [])
-                    if (!ReferenceEquals(origRef, current))
-                    {
-                        entry.State = EntityState.Modified;
-                        break;
-                    }
-
-                    // Same reference — check item count and property values for in-place changes
-                    // (.Add(), .Remove(), or scalar mutation on an existing item).
-                    if (origItems != null
-                        && origItems.TryGetValue(nav.Name, out var origItemSnapshots)
-                        && HasCollectionChanged(current, nav, origItemSnapshots))
-                    {
-                        entry.State = EntityState.Modified;
-                        break;
-                    }
+                if (entry.State is EntityState.Added or EntityState.Modified)
+                {
+                    roots.Add(entry);
                 }
             }
         }
         finally
         {
             context.ChangeTracker.AutoDetectChangesEnabled = autoDetect;
+        }
+
+        _contextStates.GetOrCreateValue(context).RootsToWrite = roots;
+    }
+
+    private static void MarkIfCollectionChanged(EntityEntry entry, IReadOnlyList<INavigation> navigations)
+    {
+        var owner = entry.Entity;
+        if (!OwnedCollectionSnapshot.OriginalRefs.TryGetValue(owner, out var origRefs)) return;
+
+        OwnedCollectionSnapshot.OriginalItems.TryGetValue(owner, out var origItems);
+
+        foreach (var nav in navigations)
+        {
+            if (!origRefs.TryGetValue(nav.Name, out var origRef)) continue;
+
+            var current = GetValue(nav, owner);
+
+            // Reference replaced (e.g. customer.ContactMethods = [])
+            if (!ReferenceEquals(origRef, current))
+            {
+                entry.State = EntityState.Modified;
+                return;
+            }
+
+            // Same reference — check item count and property values for in-place changes
+            // (.Add(), .Remove(), or scalar mutation on an existing item).
+            if (origItems != null
+                && origItems.TryGetValue(nav.Name, out var origItemSnapshots)
+                && HasCollectionChanged(current, nav, origItemSnapshots))
+            {
+                entry.State = EntityState.Modified;
+                return;
+            }
         }
     }
 
@@ -264,40 +281,14 @@ public class CouchbaseSaveChangesInterceptor : SaveChangesInterceptor
         return false;
     }
 
-    // The roots this save writes, with an owned collection. Recorded before the save, because after
-    // it every saved entry is Unchanged.
-    private static void RecordRootsToWrite(DbContext context)
-    {
-        // Changes were just detected; do not detect them again.
-        var autoDetect = context.ChangeTracker.AutoDetectChangesEnabled;
-        context.ChangeTracker.AutoDetectChangesEnabled = false;
-        var roots = new List<EntityEntry>();
-        try
-        {
-            foreach (var entry in context.ChangeTracker.Entries())
-            {
-                if (entry.Metadata.IsOwned()) continue;
-                if (entry.State is not (EntityState.Added or EntityState.Modified)) continue;
-                if (OwnedCollectionNavigations(entry.Metadata).Count == 0) continue;
-                roots.Add(entry);
-            }
-        }
-        finally
-        {
-            context.ChangeTracker.AutoDetectChangesEnabled = autoDetect;
-        }
-
-        _rootsToWrite.AddOrUpdate(context, roots);
-    }
-
     // After a successful save, record the collection reference and item values of the roots it wrote,
     // so later saves compare with what is now stored. A root added in this context has no snapshot
     // yet (the query path records one only for entities it reads), so one is created here. A root
-    // this save did not write keeps its snapshot, or has none (an attached root, see CBEF-136).
+    // this save did not write keeps its snapshot, or has none.
     private static void RefreshOwnedCollectionSnapshots(DbContext context)
     {
-        if (!_rootsToWrite.TryGetValue(context, out var roots)) return;
-        _rootsToWrite.Remove(context);
+        if (!_contextStates.TryGetValue(context, out var state) || state.RootsToWrite is not { } roots) return;
+        state.RootsToWrite = null;
 
         foreach (var entry in roots)
         {
@@ -305,8 +296,6 @@ public class CouchbaseSaveChangesInterceptor : SaveChangesInterceptor
             Snapshot.Record(entry.Entity, OwnedCollectionNavigations(entry.Metadata), isTracking: true);
         }
     }
-
-    private static readonly ConditionalWeakTable<DbContext, List<EntityEntry>> _rootsToWrite = new();
 
     private static readonly CouchbaseCollectionSnapshot Snapshot = new();
 
@@ -425,6 +414,10 @@ public class CouchbaseSaveChangesInterceptor : SaveChangesInterceptor
 
         // The SaveChanges currently in flight; becomes a Batch when it completes.
         public List<TrackedEntityState>? PendingBatch { get; set; }
+
+        // The roots with an owned collection that the SaveChanges in flight writes, set before it
+        // starts; their snapshots are refreshed when it completes.
+        public List<EntityEntry>? RootsToWrite { get; set; }
     }
 
     internal class TrackedEntityState
