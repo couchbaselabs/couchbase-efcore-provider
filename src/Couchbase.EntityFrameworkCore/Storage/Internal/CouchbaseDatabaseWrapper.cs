@@ -86,6 +86,7 @@ public class CouchbaseDatabaseWrapper : Database
     {
         // Before any document is built: a dependent's foreign key gets its principal's value.
         await GenerateSequenceValuesAsync(entries, cancellationToken).ConfigureAwait(false);
+        AssignOwnedCollectionKeys(entries);
 
         var transaction = GetCurrentTransaction();
 
@@ -285,6 +286,109 @@ public class CouchbaseDatabaseWrapper : Database
             }
         }
     }
+
+    /// <summary>
+    /// Gives each added owned collection item with a temporary generated key (an <c>OwnsMany</c> item
+    /// type with no key of its own) a number unique within its collection: the highest value already
+    /// in the collection plus one. A key value the application set itself is kept.
+    /// </summary>
+    internal static void AssignOwnedCollectionKeys(IList<IUpdateEntry> entries)
+    {
+        HashSet<(InternalEntityEntry Owner, INavigation Navigation)>? assigned = null;
+
+        // The order does not matter for nested collections: an item is found from its owner's key
+        // as it is now, and when the owner's generated value is set, EF Core updates its items'
+        // foreign keys.
+        foreach (var entry in entries.Where(e => e.EntityState == EntityState.Added
+                     && e.EntityType.FindOwnership() is { IsUnique: false }))
+        {
+            var ownership = entry.EntityType.FindOwnership()!;
+            if (GeneratedKeyProperty(entry.EntityType, ownership) is not ({ } keyProperty, var containsOwnerKey)
+                || !entry.HasTemporaryValue(keyProperty))
+            {
+                continue;
+            }
+
+            if (!containsOwnerKey)
+            {
+                // The values are unique only within one owner, so without the owner's key they would
+                // collide. Throw before anything is written.
+                throw new InvalidOperationException(
+                    $"The key of the owned type '{entry.EntityType.DisplayName()}' is the generated " +
+                    $"property '{keyProperty.Name}' without the owner's key, and the Couchbase provider " +
+                    "generates these values only within one owner. Set the key values yourself, or " +
+                    "include the owner's key in the key (the default for OwnsMany).");
+            }
+
+            if (ownership.PrincipalToDependent is not { } navigation
+                || entry is not InternalEntityEntry itemEntry
+                || itemEntry.StateManager.FindPrincipal(itemEntry, ownership) is not { } ownerEntry)
+            {
+                continue;
+            }
+
+            assigned ??= [];
+            if (!assigned.Add((ownerEntry, navigation))
+                || ownerEntry.GetCurrentValue(navigation) is not IEnumerable items)
+            {
+                continue;
+            }
+
+            var itemEntries = new List<InternalEntityEntry>();
+            foreach (var item in items)
+            {
+                if (item != null && itemEntry.StateManager.TryGetEntry(item, entry.EntityType) is { } e)
+                {
+                    itemEntries.Add(e);
+                }
+            }
+
+            var next = itemEntries
+                .Where(e => !e.HasTemporaryValue(keyProperty))
+                .Select(e => Convert.ToInt64(e.GetCurrentValue(keyProperty)))
+                .DefaultIfEmpty(0)
+                .Max() + 1;
+
+            var clrType = Nullable.GetUnderlyingType(keyProperty.ClrType) ?? keyProperty.ClrType;
+            // Only added items: an attached item is Unchanged with a temporary key, and a new value
+            // would make it Modified with a key EF Core does not allow to change.
+            foreach (var e in itemEntries.Where(e => e.EntityState == EntityState.Added && e.HasTemporaryValue(keyProperty)))
+            {
+                var value = Convert.ChangeType(next++, clrType);
+                if (keyProperty.IsShadowProperty())
+                {
+                    // Not in the document; a failed save discards it and a retry assigns it again.
+                    e.SetStoreGeneratedValue(keyProperty, value);
+                }
+                else
+                {
+                    // The document is built from the CLR object, so set the value on the object now
+                    // (this also clears the temporary flag). It stays after a failed save, so a retry
+                    // keeps it.
+                    e.SetProperty(keyProperty, value, isMaterialization: false, setModified: false);
+                }
+            }
+        }
+    }
+
+    // The key property of an owned collection item that EF Core generates: the one key property that
+    // is not part of the foreign key to the owner, if it is a generated integer. A value that does not
+    // fit the type throws in Convert.ChangeType, before the write. ContainsOwnerKey is whether the
+    // key also contains the whole foreign key, which it must, because the values are unique only
+    // within one owner.
+    private static (IProperty Property, bool ContainsOwnerKey)? GeneratedKeyProperty(IEntityType itemType, IForeignKey ownership)
+        => itemType.FindPrimaryKey() is { } key
+           && key.Properties.Where(p => !ownership.Properties.Contains(p)).ToList() is [var property]
+           && property.ValueGenerated != ValueGenerated.Never
+           && IntegerKeyTypes.Contains(Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType)
+            ? (property, ownership.Properties.All(key.Properties.Contains))
+            : null;
+
+    private static readonly HashSet<Type> IntegerKeyTypes =
+    [
+        typeof(int), typeof(long), typeof(short), typeof(byte),
+        typeof(uint), typeof(ulong), typeof(ushort), typeof(sbyte),
+    ];
 
     private static bool IsClrDefault(object? value, Type clrType)
         => value is null || (clrType.IsValueType && value.Equals(Activator.CreateInstance(clrType)));
