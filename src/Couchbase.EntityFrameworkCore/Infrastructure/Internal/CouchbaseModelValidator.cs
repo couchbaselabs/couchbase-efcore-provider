@@ -11,13 +11,66 @@ public class CouchbaseModelValidator : RelationalModelValidator
     public CouchbaseModelValidator(ModelValidatorDependencies dependencies,
         RelationalModelValidatorDependencies relationalDependencies) : base(dependencies, relationalDependencies)
     {
-        
     }
-    
+
     public override void Validate(IModel model, IDiagnosticsLogger<DbLoggerCategory.Model.Validation> logger)
     {
+        ValidateNoTablePerType(model);
         base.Validate(model, logger);
         ValidateSequenceTypes(model);
+    }
+
+    /// <summary>
+    /// The provider does not support TPT. A TPT query joins the base type's collection to the
+    /// derived type's collection, but the save path writes each entity as one document in its own
+    /// type's collection. So the base collection stays empty and the queries find nothing.
+    /// </summary>
+    private static void ValidateNoTablePerType(IModel model)
+    {
+        foreach (var root in model.GetEntityTypes().Where(e => e.BaseType == null
+                     && e.GetMappingStrategy() == RelationalAnnotationNames.TptMappingStrategy))
+        {
+            var mappings = string.Join(", ", root.GetDerivedTypesInclusive().Select(e =>
+                $"'{e.DisplayName()}' to '{e.GetTableName() ?? "(none)"}'"));
+            throw new InvalidOperationException(
+                $"The entity type hierarchy of '{root.DisplayName()}' uses table-per-type (TPT) mapping: {mappings}. "
+                + "The Couchbase provider does not support TPT. Use table-per-hierarchy (TPH) instead: "
+                + "map the derived types to the collection of the base type, and do not call UseTptMappingStrategy.");
+        }
+    }
+
+    /// <summary>
+    /// Rejects table splitting: entity types that are not owned, have a key and are not in one
+    /// hierarchy, in one collection. Each would write a document under the same key.
+    /// </summary>
+    protected override void ValidateSharedTableCompatibility(
+        IReadOnlyList<IEntityType> mappedTypes,
+        in StoreObjectIdentifier storeObject,
+        IDiagnosticsLogger<DbLoggerCategory.Model.Validation> logger)
+    {
+        // Before the base check, which rejects some of these mappings with a message that does not
+        // say what to do instead.
+        var hierarchies = mappedTypes
+            .Where(e => !e.IsOwned() && e.FindPrimaryKey() != null)
+            .GroupBy(e => e.GetRootType())
+            .ToList();
+        if (hierarchies.Count > 1)
+        {
+            // Name each hierarchy by its root when the root is in this collection (TPH). In TPC the
+            // root can be in another collection or in none, so name the types that are in this one.
+            var names = string.Join(", ", hierarchies
+                .SelectMany(g => g.Contains(g.Key) ? [g.Key] : g.AsEnumerable())
+                .Select(e => $"'{e.DisplayName()}'"));
+            throw new InvalidOperationException(
+                $"The entity types {names} are mapped to the same collection '{storeObject.Name}'. "
+                + "The Couchbase provider does not support table splitting: it stores each entity as its own "
+                + "document, keyed by its primary key, and one entity type or one inheritance hierarchy in "
+                + "each collection. Map each entity type to its own collection. If the data of one type "
+                + "belongs to another, make it an owned type (OwnsOne), which is stored inside its owner's "
+                + "document.");
+        }
+
+        base.ValidateSharedTableCompatibility(mappedTypes, storeObject, logger);
     }
 
     /// <summary>
