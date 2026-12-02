@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.EntityFrameworkCore.TestUtilities;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Couchbase.EntityFrameworkCore.SpecificationTests.Query;
@@ -90,6 +91,11 @@ public class ProxyGraphUpdatesWithLazyLoadingCouchbaseTest(ProxyGraphUpdatesWith
         public override DbContextOptionsBuilder AddOptions(DbContextOptionsBuilder builder)
             => base.AddOptions(builder.UseLazyLoadingProxies())
                 .ConfigureWarnings(w => w.Ignore(RelationalEventId.MultipleCollectionIncludeWarning));
+
+        // UseLazyLoadingProxies needs the proxy services in the internal service provider, which
+        // the test infrastructure builds (as EF Core's SQL Server version of this fixture does).
+        protected override IServiceCollection AddServices(IServiceCollection serviceCollection)
+            => base.AddServices(serviceCollection.AddEntityFrameworkProxies());
 
         protected override void OnModelCreating(ModelBuilder modelBuilder, DbContext context)
         {
