@@ -5,7 +5,6 @@ model-table-splitting	does not support table splitting	The model maps two entity
 model-tpt	uses table-per-type \(TPT\) mapping	The model uses TPT, which the provider rejects
 seed-doc-exists	Insert failed for key .*\n.*DocumentExistsException	Seeding inserts a key that already exists (owned types with explicit keys, among others)
 split-query	SplitQueryResultCoordinator	Split queries are compiled with the single-query coordinator
-proxies-harness	AddEntityFrameworkProxies	Test harness: the internal service provider lacks EF proxies
 default-mappings	annotation 'Relational:DefaultMappings' cannot be added	Relational model built twice for JSON entity types
 owned-no-owner	owned entity without a corresponding owner	Tracking query projects an owned entity without its owner
 cross-join	syntax error .*at: CROSS	CROSS JOIN is emitted, which SQL++ does not support
