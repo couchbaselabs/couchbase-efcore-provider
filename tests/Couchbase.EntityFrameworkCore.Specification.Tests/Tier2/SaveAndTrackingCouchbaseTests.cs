@@ -176,8 +176,39 @@ public class ManyToManyTrackingCouchbaseTest(ManyToManyTrackingCouchbaseTest.Man
         Func<ManyToManyContext, Task>? nestedTestOperation2 = null,
         Func<ManyToManyContext, Task>? nestedTestOperation3 = null)
     {
-        try { await base.ExecuteWithStrategyInTransactionAsync(testOperation, nestedTestOperation1, nestedTestOperation2, nestedTestOperation3); }
-        finally { await Fixture.ReseedAsync(); }
+        // TEMP DIAG: dump the Lefts collection around each step; put the dump in the failure message.
+        var log = new System.Text.StringBuilder($"previous test: {_previous}\n");
+        Func<ManyToManyContext, Task>? Wrap(string name, Func<ManyToManyContext, Task>? op)
+            => op == null ? null : async c =>
+            {
+                log.AppendLine($"before {name}:");
+                await Couchbase.EntityFrameworkCore.SpecificationTests.Tier2.ZzDiagM2M.RawRows(log, Fixture.TestStore.Name, "GeneratedKeysLefts");
+                await op(c);
+                log.AppendLine($"after {name}: tracked Lefts [{string.Join(", ", c.ChangeTracker.Entries<Microsoft.EntityFrameworkCore.TestModels.ManyToManyModel.GeneratedKeysLeft>().Select(e => $"{e.State}:{e.Entity.Id}"))}]");
+                await Couchbase.EntityFrameworkCore.SpecificationTests.Tier2.ZzDiagM2M.RawRows(log, Fixture.TestStore.Name, "GeneratedKeysLefts");
+            };
+        try
+        {
+            await base.ExecuteWithStrategyInTransactionAsync(Wrap("op0", testOperation)!, Wrap("op1", nestedTestOperation1), Wrap("op2", nestedTestOperation2), Wrap("op3", nestedTestOperation3));
+        }
+        catch (Exception e)
+        {
+            throw new Exception(e.Message + "\n---- DIAG ----\n" + log, e);
+        }
+        finally
+        {
+            _previous = _current; _current = "(another test)";
+            await Fixture.ReseedAsync();
+        }
+    }
+
+    private static string _previous = "(none)";
+    private static string _current = "(none)";
+
+    public override Task Can_Attach_or_Update_a_many_to_many_with_mixed_set_and_unset_keys(bool useUpdate, bool async)
+    {
+        _current = $"mixed_set_and_unset_keys({useUpdate},{async})";
+        return base.Can_Attach_or_Update_a_many_to_many_with_mixed_set_and_unset_keys(useUpdate, async);
     }
 
     public class ManyToManyTrackingCouchbaseFixture : ManyToManyTrackingRelationalFixture, ITestSqlLoggerFactory
