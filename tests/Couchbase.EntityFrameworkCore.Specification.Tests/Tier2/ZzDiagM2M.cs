@@ -92,6 +92,80 @@ public class ZzDiagM2M(ManyToManyTrackingCouchbaseTest.ManyToManyTrackingCouchba
         Assert.Fail(log.ToString());
     }
 
+    [Fact]
+    public async Task Probe_real_test_sequence()
+    {
+        var log = new StringBuilder();
+        foreach (var (useUpdate, async) in new[] { (false, true), (false, false), (true, false), (true, true), (false, true) })
+        {
+            log.AppendLine($"===== real test useUpdate={useUpdate} async={async}");
+            var probe = new Probe(fixture, log);
+            try
+            {
+                await probe.Can_Attach_or_Update_a_many_to_many_with_mixed_set_and_unset_keys(useUpdate, async);
+                log.AppendLine("PASSED");
+            }
+            catch (Exception e)
+            {
+                log.AppendLine($"FAILED: {e.GetType().Name}: {e.Message.Replace("\n", " ")}");
+            }
+        }
+
+        Assert.Fail(log.ToString());
+    }
+
+    internal static async Task RawRows(StringBuilder log, string scope, string table)
+    {
+        var cluster = await Cluster.ConnectAsync(CouchbaseTestEnvironment.ConnectionString, CouchbaseTestEnvironment.Username, CouchbaseTestEnvironment.Password);
+        try
+        {
+            var q = $"SELECT RAW META(d).id FROM `{CouchbaseTestEnvironment.Bucket}`.`{scope}`.`{table}` AS d";
+            var result = await cluster.QueryAsync<string>(q, new Couchbase.Query.QueryOptions().ScanConsistency(Couchbase.Query.QueryScanConsistency.RequestPlus));
+            var keys = new List<string>();
+            await foreach (var row in result.Rows) keys.Add(row);
+            log.AppendLine($"    raw {table}: [{string.Join(", ", keys)}]");
+        }
+        finally
+        {
+            await cluster.DisposeAsync();
+        }
+    }
+
+    private sealed class Probe(ManyToManyTrackingCouchbaseTest.ManyToManyTrackingCouchbaseFixture fixture, StringBuilder log)
+        : ManyToManyTrackingCouchbaseTest(fixture)
+    {
+        protected override Task ExecuteWithStrategyInTransactionAsync(
+            Func<ManyToManyContext, Task> testOperation,
+            Func<ManyToManyContext, Task>? nestedTestOperation1 = null,
+            Func<ManyToManyContext, Task>? nestedTestOperation2 = null,
+            Func<ManyToManyContext, Task>? nestedTestOperation3 = null)
+            => base.ExecuteWithStrategyInTransactionAsync(
+                Wrap("op0", testOperation, false)!,
+                Wrap("op1", nestedTestOperation1, false),
+                Wrap("op2 (asserts)", nestedTestOperation2, true),
+                Wrap("op3", nestedTestOperation3, true));
+
+        private Func<ManyToManyContext, Task>? Wrap(string name, Func<ManyToManyContext, Task>? op, bool before)
+            => op == null ? null : async c =>
+            {
+                var scope = fixture.TestStore.Name;
+                if (before)
+                {
+                    log.AppendLine($"  before {name}: tx={c.Database.CurrentTransaction?.GetType().Name ?? "none"}");
+                    await RawRows(log, scope, "GeneratedKeysLefts");
+                }
+
+                await op(c);
+                log.AppendLine($"  after {name}: tx={c.Database.CurrentTransaction?.GetType().Name ?? "none"}");
+                foreach (var e in c.ChangeTracker.Entries().Where(e => e.Metadata.ClrType == typeof(GeneratedKeysLeft)))
+                {
+                    log.AppendLine($"    tracked {e.State} Id={e.Property("Id").CurrentValue}");
+                }
+
+                await RawRows(log, scope, "GeneratedKeysLefts");
+            };
+    }
+
     private static void Dump(StringBuilder log, string label, DbContext context)
     {
         log.AppendLine(label + ":");
