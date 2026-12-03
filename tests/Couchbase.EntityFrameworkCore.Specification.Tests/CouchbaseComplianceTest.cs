@@ -3,8 +3,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.BulkUpdates;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Query;
-using Microsoft.EntityFrameworkCore.Query.Associations.ComplexTableSplitting;
-using Microsoft.EntityFrameworkCore.Query.Associations.OwnedTableSplitting;
 using Microsoft.EntityFrameworkCore.Scaffolding;
 using Microsoft.EntityFrameworkCore.Update;
 
@@ -33,21 +31,12 @@ public class CouchbaseComplianceTest : RelationalComplianceTestBase
         typeof(TPTFiltersInheritanceBulkUpdatesTestBase<>),
         typeof(TPTTableSplittingTestBase),
 
-        // Table and entity splitting: embedded data is stored as nested JSON in the owning
-        // document, never flattened into the owner's fields or spread over several collections.
-        // The ComplexNavigations shared-type fixtures map Level2-Level4 into Level1's table.
+        // Entity table splitting and entity splitting: the provider rejects both when the model is
+        // built. (Owned and complex types in the owner's document are wired: see
+        // Associations/TableSplittingCouchbaseTests.cs.)
         typeof(TableSplittingTestBase),
         typeof(EntitySplittingTestBase),
         typeof(EntitySplittingQueryTestBase),
-        typeof(ComplexTableSplittingProjectionRelationalTestBase<>),
-        typeof(ComplexTableSplittingBulkUpdateRelationalTestBase<>),
-        typeof(ComplexTableSplittingMiscellaneousRelationalTestBase<>),
-        typeof(ComplexTableSplittingPrimitiveCollectionRelationalTestBase<>),
-        typeof(ComplexTableSplittingStructuralEqualityRelationalTestBase<>),
-        typeof(OwnedTableSplittingProjectionRelationalTestBase<>),
-        typeof(OwnedTableSplittingMiscellaneousRelationalTestBase<>),
-        typeof(OwnedTableSplittingPrimitiveCollectionRelationalTestBase<>),
-        typeof(OwnedTableSplittingStructuralEqualityRelationalTestBase<>),
         typeof(ComplexNavigationsSharedTypeQueryTestBase<>),
         typeof(ComplexNavigationsSharedTypeQueryRelationalTestBase<>),
         typeof(ComplexNavigationsCollectionsSharedTypeQueryTestBase<>),
