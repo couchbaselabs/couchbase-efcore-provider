@@ -197,8 +197,20 @@ public class ManyToManyTrackingCouchbaseTest(ManyToManyTrackingCouchbaseTest.Man
                         var n2 = (await probe.Set<Microsoft.EntityFrameworkCore.TestModels.ManyToManyModel.GeneratedKeysLeft>().Include(e => e.Rights).AsNoTracking().ToListAsync()).Count;
                         log.AppendLine($"EF Include count now={n1}, plain count={nPlain}, Include count after 2 s={n2}");
                     }
+                    await using (var probe2 = CreateContext())
+                    {
+                        var tAsync = await probe2.Set<Microsoft.EntityFrameworkCore.TestModels.ManyToManyModel.GeneratedKeysLeft>().Include(e => e.Rights).ToListAsync();
+                        log.AppendLine($"fresh context, tracking async: {tAsync.Count} [{string.Join(", ", tAsync.Select(l => $"{l.Id}:{l.Rights.Count}"))}]");
+                    }
+                    await using (var probe3 = CreateContext())
+                    {
+                        var tSync = probe3.Set<Microsoft.EntityFrameworkCore.TestModels.ManyToManyModel.GeneratedKeysLeft>().Include(e => e.Rights).ToList();
+                        log.AppendLine($"fresh context, tracking sync: {tSync.Count} [{string.Join(", ", tSync.Select(l => $"{l.Id}:{l.Rights.Count}"))}]");
+                    }
+                    log.AppendLine($"test context already tracks {c.ChangeTracker.Entries().Count()} entries; same instance as earlier ops? {c.ContextId}");
                 }
-                await op(c);
+                try { await op(c); }
+                catch { log.AppendLine($"{name} threw; test context tracks: {string.Join(", ", c.ChangeTracker.Entries().Select(e => $"{e.Metadata.ShortName()}:{e.State}"))}"); throw; }
                 log.AppendLine($"after {name}: tracked Lefts [{string.Join(", ", c.ChangeTracker.Entries<Microsoft.EntityFrameworkCore.TestModels.ManyToManyModel.GeneratedKeysLeft>().Select(e => $"{e.State}:{e.Entity.Id}"))}]");
                 await Couchbase.EntityFrameworkCore.SpecificationTests.Tier2.ZzDiagM2M.RawRows(log, Fixture.TestStore.Name, "GeneratedKeysLefts");
             };
