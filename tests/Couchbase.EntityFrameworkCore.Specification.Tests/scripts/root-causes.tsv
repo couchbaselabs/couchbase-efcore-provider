@@ -1,6 +1,14 @@
 # Known root causes of spec-test failures, matched against each failed test's error message.
-# Columns (tab-separated): id, Python regex, description. The first matching row wins, so put
-# narrow patterns before broad ones. When a fix removes a cause, delete its row.
+# Columns (tab-separated): id, Python regex for the message, description, then three optional
+# columns: the Jira ticket for the fix; a Python regex that the stack trace must also match (for
+# messages such as "Values differ" that many causes share); and a file in causes/ that lists the
+# tests the cause fails, for causes that only a prototype of the fix could tell apart. The first
+# matching row wins, so put narrow patterns before broad ones. When a fix removes a cause, delete
+# its row (and its test list).
+null-vs-missing		A null check is written as IS NULL / IS NOT NULL, which treats a MISSING field (absent, or from a LEFT JOIN with no match) as not null; IS [NOT] VALUED covers both	CBEF-144		null-vs-missing.txt
+scalar-subquery-not-raw		A scalar subquery is written without SELECT RAW, so (SELECT x ... LIMIT 1)[0] is an object, not a value	CBEF-144		scalar-subquery-not-raw.txt
+offset-limit-minus-one		Skip without Take is written as LIMIT -1 OFFSET n, which returns no rows	CBEF-144		offset-limit-minus-one.txt
+unaliased-projection-measured		A scalar projection gets no alias, so the server names it $1 and the reader reads null (measured)	CBEF-144		unaliased-projection.txt
 model-table-splitting	does not support table splitting	The model maps two entity types to one collection (table splitting), which the provider rejects
 model-tpt	uses table-per-type \(TPT\) mapping	The model uses TPT, which the provider rejects
 seed-doc-exists	Insert failed for key .*\n.*DocumentExistsException	Seeding inserts a key that already exists (owned types with explicit keys, among others)
@@ -10,3 +18,46 @@ default-mappings	annotation 'Relational:DefaultMappings' cannot be added	Relatio
 owned-no-owner	owned entity without a corresponding owner	Tracking query projects an owned entity without its owner
 cross-join	syntax error .*at: CROSS	CROSS JOIN is emitted, which SQL++ does not support
 outer-keyword	syntax error .*at: OUTER	SQL++ rejects an OUTER keyword the generator emits (OUTER APPLY or similar)
+harness-table-overrides	has specific configuration for the table	Test harness: qualifying bare table names (QualifyingCouchbaseConventionSetBuilder) leaves table-specific property configuration on the old name
+harness-relational-store	CouchbaseTestStore' to type	Test harness: the fixture casts the test store to RelationalTestStore, which CouchbaseTestStore is not
+harness-no-provider	No database provider has been configured	Test harness: the fixture's contexts are created without the provider
+harness-udf-missing	Invalid function \w+ \(resolving to|Function '[^']*' not found	Test harness: the database functions the UDF fixtures expect are not created
+multi-collection-warning	MultipleCollectionIncludeWarning	MultipleCollectionIncludeWarning is thrown; the provider options cannot set the query splitting behaviour	CBEF-142
+ambient-transaction	An ambient transaction has been detected	Ambient (System.Transactions) transactions are not supported
+transaction-connection	transaction is not associated with the current connection	A transaction from another connection is rejected (UseTransaction with an external DbTransaction)
+unsupported-clr-type	could not be mapped because the database provider does not support this type	The model uses a CLR type the provider has no mapping for (spatial types, among others)
+bare-keyspace	Invalid keyspace format	A bare collection name reaches the query or save path (the model was built without a full keyspace)
+owned-generated-key	is the generated property '[^']*' without the owner	An owned type keyed by its own generated property, without the owner's key, is rejected on save (#196)
+values-constructor	syntax error .*at: VALUES	A VALUES row constructor is emitted (inline collections), which SQL++ does not support
+bitwise-operator	syntax error .*at: [&|^~]	A bitwise operator (&, |) is emitted; SQL++ uses BITAND()/BITOR()
+typed-literal	syntax error .*(DATE|TIME|TIMESTAMP|DATETIME|DATETIMEOFFSET) ', at: '	Typed date/time literals (DATE '...', TIMESTAMP '...') are emitted, which SQL++ does not support
+empty-projection	syntax error .*near 'SELECT [^']*', at: AS	A projection with an empty expression is emitted (SELECT x,  AS ...)
+empty-select-list	syntax error - line 2, column 1, at: FROM	A SELECT with no columns is emitted (projections of owned or complex members render nothing)
+owned-subquery-sql	syntax error .*at: WHERE	Invalid SQL++ around WHERE in a subquery over owned types
+ambiguous-alias	Ambiguous reference to field	The generated SQL++ reuses an alias (owned collection queries)
+groupby-non-key	must depend only on group keys or aggregates	GROUP BY: the generated SQL++ uses an expression that is not a group key or an aggregate
+correlated-index	Correlated subquery's keyspace .* without appropriate secondary index	A correlated subquery over more than 1,000 documents needs a secondary index
+sargable-correlated	Sargable index not sarged	The planner rejects a correlated subquery in a predicate (Sargable index not sarged)
+minmax-type-mapping	'ARRAY_M(IN|AX)\(.*does not have a type mapping	Math.Min/Max are translated to ARRAY_MIN/ARRAY_MAX without a type mapping
+untranslated-linq	could not be translated	A LINQ operator or method has no SQL++ translation (several methods; split before ticketing)
+unaliased-projection	Nullable object must have a value	A scalar projection gets no alias, so the server names it $1 and the reader, looking for the empty alias, reads null	CBEF-144	CouchbaseQueryEnumerable
+unaliased-projection-null	Values differ\nExpected: .*\nActual:\s+null\s*$	Same cause as unaliased-projection: a scalar value reads back as null	CBEF-144	TestOutputWrapper
+reader-dbnull	Object cannot be cast from DBNull	The reader returns null for a non-nullable value (a missing field read as int)
+reader-json-object	actual value was of type 'System.Text.Json.JsonElement'	The reader returns a JSON object where a scalar is expected (aggregate subquery in a projection)
+reader-empty-json	The empty string is not valid JSON	A set operation over complex types reads an empty JSON value
+reader-ordinal	Ordinal \d+ is out of range	Reader ordinal out of range (GroupBy with Include)
+property-save-behavior		The save path ignores PropertySaveBehavior (BeforeSave/AfterSave Ignore and Throw): every property is written		StoreGeneratedTestBase
+bulk-rows-affected	Values differ	ExecuteUpdate/ExecuteDelete report 0 rows affected (needs diagnosis: no match, or metrics not read)		BulkUpdatesAsserter
+concurrency-detector	No exception was thrown	The provider does not use EF Core's concurrency detector, so concurrent use of a context is not detected		ConcurrencyDetectorEnabledTestBase
+json-column-type	specified for JSON column .* is not supported by the current provider	ToJson containers have no JSON store type mapping (same area as default-mappings)
+no-store-constraints		Couchbase has no foreign keys or unique constraints: store-side cascade delete, set-null and uniqueness checks do not happen		GraphUpdatesTestBase.*(_in_store|_are_one_to_one)
+query-bypasses-commands		Queries do not go through EF Core's command pipeline, so command interceptors and command logging never see them		CommandInterceptionTestBase
+save-sends-no-commands		Saves are KV operations, not SQL commands; the test counts the commands a save sends		StoreValueGenerationTestBase
+savechanges-result		SaveChanges interception: the result passed to or returned from the interceptor differs (needs diagnosis)		SaveChangesInterceptionTestBase
+rollback-leak	Updated\"	A previous test's update survives: the change the test made in a transaction was not rolled back (needs diagnosis)		FieldMappingTestBase
+raw-sql-star	Actual:\s+null	FromSql/SqlQuery: a raw SELECT * in SQL++ nests each row under the keyspace alias, so the columns read as null		NorthwindQueryFixtureBase|AssertUnmappedCustomers
+has-data-not-seeded		EnsureCreated does not insert model seed data (HasData), so fixtures seeded that way are empty			has-data-not-seeded.txt
+keyless-view-empty		The harness never fills Northwind's view-mapped keyless entities (CustomerQuery and others)			keyless-view-empty.txt
+query-timeout	AmbiguousTimeoutException	A query timed out
+no-design-time-services	Unable to find expected assembly attribute \[DesignTimeProviderServices\]	The provider has no design-time services, so compiled models (dotnet ef dbcontext optimize) cannot be generated	CBEF-143
+logger-factory-ignored	Sequence contains no matching element	AddEntityFrameworkCouchbase registers its own LoggerFactory before EF Core's, so UseLoggerFactory and the application's logger factory are ignored	CBEF-141	LoggingTestBase\.ActualMessage
