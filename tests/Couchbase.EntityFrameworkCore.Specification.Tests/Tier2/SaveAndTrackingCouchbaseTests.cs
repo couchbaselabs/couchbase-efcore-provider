@@ -207,6 +207,14 @@ public class ManyToManyTrackingCouchbaseTest(ManyToManyTrackingCouchbaseTest.Man
                         var tSync = probe3.Set<Microsoft.EntityFrameworkCore.TestModels.ManyToManyModel.GeneratedKeysLeft>().Include(e => e.Rights).ToList();
                         log.AppendLine($"fresh context, tracking sync: {tSync.Count} [{string.Join(", ", tSync.Select(l => $"{l.Id}:{l.Rights.Count}"))}]");
                     }
+                    var sc = Microsoft.EntityFrameworkCore.Infrastructure.AccessorExtensions.GetService<Couchbase.EntityFrameworkCore.Infrastructure.ICouchbaseDbContextOptionsBuilder>(c).ScanConsistency;
+                    var ext = Microsoft.EntityFrameworkCore.Infrastructure.AccessorExtensions.GetService<Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptions>(c).FindExtension<Couchbase.EntityFrameworkCore.Infrastructure.Internal.CouchbaseOptionsExtension>();
+                    log.AppendLine($"test context: scan consistency={sc}, splitting={ext?.QuerySplittingBehavior}, tracking default={c.ChangeTracker.QueryTrackingBehavior}");
+                    var onCNoTrack = (await c.Set<Microsoft.EntityFrameworkCore.TestModels.ManyToManyModel.GeneratedKeysLeft>().Include(e => e.Rights).AsNoTracking().ToListAsync()).Count;
+                    var onCTrack = (await c.Set<Microsoft.EntityFrameworkCore.TestModels.ManyToManyModel.GeneratedKeysLeft>().Include(e => e.Rights).ToListAsync()).Count;
+                    var onCPlain = (await c.Set<Microsoft.EntityFrameworkCore.TestModels.ManyToManyModel.GeneratedKeysLeft>().ToListAsync()).Count;
+                    log.AppendLine($"on test context: Include no-tracking={onCNoTrack}, Include tracking={onCTrack}, plain tracking={onCPlain}");
+                    c.ChangeTracker.Clear();
                     log.AppendLine($"test context already tracks {c.ChangeTracker.Entries().Count()} entries; same instance as earlier ops? {c.ContextId}");
                 }
                 try { await op(c); }
