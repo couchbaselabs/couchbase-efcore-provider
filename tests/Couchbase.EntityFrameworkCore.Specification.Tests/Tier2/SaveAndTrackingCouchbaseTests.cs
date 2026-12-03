@@ -183,6 +183,21 @@ public class ManyToManyTrackingCouchbaseTest(ManyToManyTrackingCouchbaseTest.Man
             {
                 log.AppendLine($"before {name}:");
                 await Couchbase.EntityFrameworkCore.SpecificationTests.Tier2.ZzDiagM2M.RawRows(log, Fixture.TestStore.Name, "GeneratedKeysLefts");
+                if (name == "op2")
+                {
+                    var joinTable = c.Model.FindEntityType("GeneratedKeysLeftGeneratedKeysRight")?.GetTableName()?.Split('.')[^1] ?? "?";
+                    await Couchbase.EntityFrameworkCore.SpecificationTests.Tier2.ZzDiagM2M.RawRows(log, Fixture.TestStore.Name, joinTable);
+                    var q = c.Set<Microsoft.EntityFrameworkCore.TestModels.ManyToManyModel.GeneratedKeysLeft>().Include(e => e.Rights);
+                    log.AppendLine("SQL: " + q.ToQueryString().Replace("\n", " "));
+                    await using (var probe = CreateContext())
+                    {
+                        var n1 = (await probe.Set<Microsoft.EntityFrameworkCore.TestModels.ManyToManyModel.GeneratedKeysLeft>().Include(e => e.Rights).AsNoTracking().ToListAsync()).Count;
+                        var nPlain = (await probe.Set<Microsoft.EntityFrameworkCore.TestModels.ManyToManyModel.GeneratedKeysLeft>().AsNoTracking().ToListAsync()).Count;
+                        await Task.Delay(2000);
+                        var n2 = (await probe.Set<Microsoft.EntityFrameworkCore.TestModels.ManyToManyModel.GeneratedKeysLeft>().Include(e => e.Rights).AsNoTracking().ToListAsync()).Count;
+                        log.AppendLine($"EF Include count now={n1}, plain count={nPlain}, Include count after 2 s={n2}");
+                    }
+                }
                 await op(c);
                 log.AppendLine($"after {name}: tracked Lefts [{string.Join(", ", c.ChangeTracker.Entries<Microsoft.EntityFrameworkCore.TestModels.ManyToManyModel.GeneratedKeysLeft>().Select(e => $"{e.State}:{e.Entity.Id}"))}]");
                 await Couchbase.EntityFrameworkCore.SpecificationTests.Tier2.ZzDiagM2M.RawRows(log, Fixture.TestStore.Name, "GeneratedKeysLefts");
