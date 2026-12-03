@@ -43,6 +43,10 @@ public static class CouchbaseSpecModel
         // generates integer keys from a sequence (CouchbaseKeySequenceConvention) that would start
         // at 1 and collide with them. Start generated keys well above any seeded key. The
         // convention names the sequence when the model is finalized; this only sets its options.
+        // CacheSize = 1: by default each query node caches its own block of values, so on a cluster
+        // with several query nodes a later save can get a smaller key than an earlier one. EF's tests
+        // assume identity-column behavior (keys in creation order), for example by reading entities
+        // in key order and expecting the first one created to come first.
         foreach (var entityType in modelBuilder.Model.GetEntityTypes())
         {
             if (entityType.BaseType != null || entityType.FindPrimaryKey() is not { Properties: [var property] }
@@ -56,7 +60,7 @@ public static class CouchbaseSpecModel
             {
                 property.SetAnnotation(
                     CouchbaseValueGeneratorSelector.SequenceOptionsAnnotation,
-                    new CouchbaseSequenceOptions { StartWith = 1_000_000 });
+                    new CouchbaseSequenceOptions { StartWith = 1_000_000, CacheSize = 1 });
             }
         }
 
