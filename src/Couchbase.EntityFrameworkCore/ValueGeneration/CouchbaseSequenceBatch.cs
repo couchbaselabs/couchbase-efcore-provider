@@ -58,6 +58,14 @@ internal static class CouchbaseSequenceBatch
                     + $"or run: CREATE SEQUENCE {sequence} {options.ToSqlOptionsClause()}",
                     e);
             }
+            catch (CouchbaseException e)
+            {
+                // TEMP diag: surface the server's reason for sequence query failures.
+                throw new InvalidOperationException(
+                    $"DIAG sequence query failed: {query} (count={count}, values so far={values.Count}) "
+                    + $"type={e.GetType().Name} context={e.Context}",
+                    e);
+            }
 
             if (values.Count != count)
             {
