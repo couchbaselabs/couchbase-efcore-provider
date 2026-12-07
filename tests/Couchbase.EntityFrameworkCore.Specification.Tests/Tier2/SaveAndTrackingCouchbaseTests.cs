@@ -68,6 +68,7 @@ public class UpdatesCouchbaseTest(UpdatesCouchbaseTest.UpdatesCouchbaseFixture f
     {
         // TEMP diag: on failure, report what each step saw.
         var log = new System.Text.StringBuilder();
+        log.AppendLine($"  previous reseed: {LastReseed}");
         try
         {
             await base.ExecuteWithStrategyInTransactionAsync(
@@ -78,13 +79,27 @@ public class UpdatesCouchbaseTest(UpdatesCouchbaseTest.UpdatesCouchbaseFixture f
             try { await DiagRaw(log, "after failure"); } catch (Exception d) { log.AppendLine("raw dump failed: " + d.Message); }
             throw new Xunit.Sdk.XunitException("DIAG\n" + log + "\n---- " + e.Message, e);
         }
-        finally { await Fixture.ReseedAsync(); }
+        finally
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                await Fixture.ReseedAsync();
+                LastReseed = $"ok in {sw.ElapsedMilliseconds} ms";
+            }
+            catch (Exception r)
+            {
+                LastReseed = $"FAILED after {sw.ElapsedMilliseconds} ms: {r.GetType().Name}: {r.Message.Replace("\n", " ")}";
+                throw;
+            }
+        }
     }
+
+    private static string LastReseed = "none (first test)";
 
     private Func<UpdatesContext, Task>? DiagWrap(string name, Func<UpdatesContext, Task>? op, System.Text.StringBuilder log)
         => op == null ? null : async c =>
         {
-            if (name != "op0") await DiagRaw(log, "before " + name);
             await op(c);
             var tracked = c.ChangeTracker.Entries()
                 .Where(e => e.Metadata.ClrType.Name is "Ingredient" or "Baked" or "Cake" or "CupCake" or "Muffin" or "Tin" or "Top")
@@ -98,7 +113,7 @@ public class UpdatesCouchbaseTest(UpdatesCouchbaseTest.UpdatesCouchbaseFixture f
     {
         using var ctx = CreateContext();
         var tables = ctx.Model.GetEntityTypes()
-            .Where(t => t.ClrType.Name is "Baked" or "Cake" or "CupCake" or "Muffin" or "Ingredient" or "Tin" or "Top")
+            .Where(t => t.ClrType.Name is "Baked" or "Cake" or "CupCake" or "Muffin" or "Ingredient" or "Tin" or "Top" or "Category" or "SpecialCategory" or "Product")
             .Select(t => t.GetTableName()).OfType<string>().Select(t => t.Split('.')[^1]).Distinct().ToList();
         var cluster = await Cluster.ConnectAsync(CouchbaseTestEnvironment.ConnectionString, CouchbaseTestEnvironment.Username, CouchbaseTestEnvironment.Password);
         try
