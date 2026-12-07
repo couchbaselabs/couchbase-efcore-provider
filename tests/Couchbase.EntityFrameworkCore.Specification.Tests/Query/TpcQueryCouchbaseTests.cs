@@ -66,8 +66,6 @@ public class TPCGearsOfWarQueryCouchbaseTest(TPCGearsOfWarQueryCouchbaseFixture 
     public async Task Diag_repeat_conditional_navigation()
     {
         var log = new System.Text.StringBuilder();
-        var trivial = new Dictionary<string, int>();
-        var sameType = new Dictionary<string, int>();
         using (var q = Fixture.CreateContext())
         {
             log.AppendLine("trivial SQL: " + q.Gears.Where(g => (g.AssignedCity != null ? g.AssignedCity : g.CityOfBirth).Name != "Ephyra")
@@ -78,23 +76,57 @@ public class TPCGearsOfWarQueryCouchbaseTest(TPCGearsOfWarQueryCouchbaseFixture 
                 .Where(g => true).Select(g => g.Nickname).OrderBy(x => x)) + " (all gears)");
         }
 
-        for (var i = 0; i < 50; i++)
+        await Rerun(log, 50, explain: true);
+        try { await Raw(log); } catch (Exception d) { log.AppendLine("raw dump failed: " + d.Message); }
+        Xunit.Assert.Fail(log.ToString());
+    }
+
+    private async Task Rerun(System.Text.StringBuilder log, int times, bool explain)
+    {
+        var trivial = new Dictionary<string, int>();
+        var sameType = new Dictionary<string, int>();
+        var rawTrivial = new Dictionary<string, int>();
+        string? sql = null;
+        for (var i = 0; i < times; i++)
         {
             using var ctx = Fixture.CreateContext();
-            var a = await ctx.Gears.Where(g => (g.AssignedCity != null ? g.AssignedCity : g.CityOfBirth).Name != "Ephyra")
-                .Select(g => g.Nickname + "/" + (g.AssignedCity != null ? g.AssignedCity.Name : "-") + "/" + g.CityOfBirth.Name).ToListAsync();
-            var k = string.Join(",", a.OrderBy(x => x));
+            var tq = ctx.Gears.Where(g => (g.AssignedCity != null ? g.AssignedCity : g.CityOfBirth).Name != "Ephyra").Select(g => new { g.Nickname });
+            sql ??= tq.ToQueryString();
+            var a = await tq.ToListAsync();
+            var k = string.Join(",", a.Select(x => x.Nickname).OrderBy(x => x));
             trivial[k] = trivial.GetValueOrDefault(k) + 1;
             var b = await ctx.Gears.Where(g => (g.AssignedCity != null ? g.AssignedCity : g.CityOfBirth).Nation == "Tyrus")
-                .Select(g => g.Nickname).ToListAsync();
-            k = string.Join(",", b.OrderBy(x => x));
+                .Select(g => new { g.Nickname, g.FullName }).ToListAsync();
+            k = string.Join(",", b.Select(x => x.Nickname).OrderBy(x => x));
             sameType[k] = sameType.GetValueOrDefault(k) + 1;
         }
 
-        log.AppendLine("trivial: " + string.Join(" | ", trivial.Select(p => $"{p.Value}x [{p.Key}]")));
-        log.AppendLine("sameType: " + string.Join(" | ", sameType.Select(p => $"{p.Value}x [{p.Key}]")));
-        try { await Raw(log); } catch (Exception d) { log.AppendLine("raw dump failed: " + d.Message); }
-        Xunit.Assert.Fail(log.ToString());
+        var cluster = await Couchbase.Cluster.ConnectAsync(CouchbaseTestEnvironment.ConnectionString, CouchbaseTestEnvironment.Username, CouchbaseTestEnvironment.Password);
+        try
+        {
+            for (var i = 0; i < times; i++)
+            {
+                var r = await cluster.QueryAsync<Newtonsoft.Json.Linq.JToken>(sql!, new global::Couchbase.Query.QueryOptions().ScanConsistency(global::Couchbase.Query.QueryScanConsistency.RequestPlus));
+                var rows = new List<string>();
+                await foreach (var row in r.Rows) rows.Add(row.ToString(Newtonsoft.Json.Formatting.None));
+                var k = string.Join(",", rows.OrderBy(x => x));
+                rawTrivial[k] = rawTrivial.GetValueOrDefault(k) + 1;
+            }
+
+            if (explain)
+            {
+                var r = await cluster.QueryAsync<Newtonsoft.Json.Linq.JToken>("EXPLAIN " + sql);
+                await foreach (var row in r.Rows) log.AppendLine("EXPLAIN trivial: " + row.ToString(Newtonsoft.Json.Formatting.None));
+            }
+        }
+        finally
+        {
+            await cluster.DisposeAsync();
+        }
+
+        log.AppendLine($"rerun x{times} trivial (EF): " + string.Join(" | ", trivial.Select(p => $"{p.Value}x [{p.Key}]")));
+        log.AppendLine($"rerun x{times} trivial (raw SQL): " + string.Join(" | ", rawTrivial.Select(p => $"{p.Value}x [{p.Key}]")));
+        log.AppendLine($"rerun x{times} sameType (EF): " + string.Join(" | ", sameType.Select(p => $"{p.Value}x [{p.Key}]")));
     }
 
     private async Task Diag(Func<Task> test)
@@ -107,7 +139,7 @@ public class TPCGearsOfWarQueryCouchbaseTest(TPCGearsOfWarQueryCouchbaseFixture 
         catch (Exception e)
         {
             var log = new System.Text.StringBuilder("DIAG\n");
-            log.AppendLine("SQL: " + string.Join("\n---\n", Fixture.TestSqlLoggerFactory.SqlStatements));
+            try { await Rerun(log, 5, explain: true); } catch (Exception d) { log.AppendLine("rerun failed: " + d.Message); }
             try { await Raw(log); } catch (Exception d) { log.AppendLine("raw dump failed: " + d.Message); }
             throw new Xunit.Sdk.XunitException(log + "\n---- " + e.Message, e);
         }
