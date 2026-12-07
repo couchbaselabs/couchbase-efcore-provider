@@ -68,11 +68,21 @@ public class TPCGearsOfWarQueryCouchbaseTest(TPCGearsOfWarQueryCouchbaseFixture 
         var log = new System.Text.StringBuilder();
         var trivial = new Dictionary<string, int>();
         var sameType = new Dictionary<string, int>();
+        using (var q = Fixture.CreateContext())
+        {
+            log.AppendLine("trivial SQL: " + q.Gears.Where(g => (g.AssignedCity != null ? g.AssignedCity : g.CityOfBirth).Name != "Ephyra")
+                .Select(g => new { g.Nickname }).ToQueryString());
+            log.AppendLine("sameType SQL: " + q.Gears.Where(g => (g.AssignedCity != null ? g.AssignedCity : g.CityOfBirth).Nation == "Tyrus")
+                .Select(g => new { g.Nickname, g.FullName }).ToQueryString());
+            log.AppendLine("expected trivial: " + string.Join(",", q.Gears.AsEnumerable()
+                .Where(g => true).Select(g => g.Nickname).OrderBy(x => x)) + " (all gears)");
+        }
+
         for (var i = 0; i < 50; i++)
         {
-            using var ctx = CreateContext();
+            using var ctx = Fixture.CreateContext();
             var a = await ctx.Gears.Where(g => (g.AssignedCity != null ? g.AssignedCity : g.CityOfBirth).Name != "Ephyra")
-                .Select(g => g.Nickname).ToListAsync();
+                .Select(g => g.Nickname + "/" + (g.AssignedCity != null ? g.AssignedCity.Name : "-") + "/" + g.CityOfBirth.Name).ToListAsync();
             var k = string.Join(",", a.OrderBy(x => x));
             trivial[k] = trivial.GetValueOrDefault(k) + 1;
             var b = await ctx.Gears.Where(g => (g.AssignedCity != null ? g.AssignedCity : g.CityOfBirth).Nation == "Tyrus")
@@ -105,7 +115,7 @@ public class TPCGearsOfWarQueryCouchbaseTest(TPCGearsOfWarQueryCouchbaseFixture 
 
     private async Task Raw(System.Text.StringBuilder log)
     {
-        using var ctx = CreateContext();
+        using var ctx = Fixture.CreateContext();
         var tables = ctx.Model.GetEntityTypes()
             .Where(t => t.ClrType.Name is "Gear" or "Officer" or "City")
             .Select(t => t.GetTableName()).OfType<string>().Select(t => t.Split('.')[^1]).Distinct().ToList();
