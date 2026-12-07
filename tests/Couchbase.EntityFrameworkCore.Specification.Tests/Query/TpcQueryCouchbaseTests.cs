@@ -93,7 +93,7 @@ public class TPCGearsOfWarQueryCouchbaseTest(TPCGearsOfWarQueryCouchbaseFixture 
 
         log.AppendLine("trivial: " + string.Join(" | ", trivial.Select(p => $"{p.Value}x [{p.Key}]")));
         log.AppendLine("sameType: " + string.Join(" | ", sameType.Select(p => $"{p.Value}x [{p.Key}]")));
-        await Raw(log);
+        try { await Raw(log); } catch (Exception d) { log.AppendLine("raw dump failed: " + d.Message); }
         Xunit.Assert.Fail(log.ToString());
     }
 
@@ -124,7 +124,7 @@ public class TPCGearsOfWarQueryCouchbaseTest(TPCGearsOfWarQueryCouchbaseFixture 
         {
             foreach (var table in tables)
             {
-                var q = $"SELECT RAW META(d).id || ' ' || ENCODE_JSON(d) FROM `{CouchbaseTestEnvironment.Bucket}`.`{Fixture.TestStore.Name}`.`{table}` AS d";
+                var q = $"SELECT RAW META(d).id || ' ' || ENCODE_JSON(d) FROM `{CouchbaseTestEnvironment.Bucket}`.`{((SharedStoreFixtureBase<GearsOfWarContext>)Fixture).TestStore.Name}`.`{table}` AS d";
                 var result = await cluster.QueryAsync<string>(q, new global::Couchbase.Query.QueryOptions().ScanConsistency(global::Couchbase.Query.QueryScanConsistency.RequestPlus));
                 var rows = new List<string>();
                 await foreach (var row in result.Rows) rows.Add(row);
