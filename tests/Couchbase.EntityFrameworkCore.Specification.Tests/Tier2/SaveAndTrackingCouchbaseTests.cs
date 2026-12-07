@@ -66,8 +66,56 @@ public class UpdatesCouchbaseTest(UpdatesCouchbaseTest.UpdatesCouchbaseFixture f
         Func<UpdatesContext, Task>? nestedTestOperation1 = null,
         Func<UpdatesContext, Task>? nestedTestOperation2 = null)
     {
-        try { await base.ExecuteWithStrategyInTransactionAsync(testOperation, nestedTestOperation1, nestedTestOperation2); }
+        // TEMP diag: on failure, report what each step saw.
+        var log = new System.Text.StringBuilder();
+        try
+        {
+            await base.ExecuteWithStrategyInTransactionAsync(
+                DiagWrap("op0", testOperation, log)!, DiagWrap("op1", nestedTestOperation1, log), DiagWrap("op2", nestedTestOperation2, log));
+        }
+        catch (Exception e)
+        {
+            try { await DiagRaw(log, "after failure"); } catch (Exception d) { log.AppendLine("raw dump failed: " + d.Message); }
+            throw new Xunit.Sdk.XunitException("DIAG\n" + log + "\n---- " + e.Message, e);
+        }
         finally { await Fixture.ReseedAsync(); }
+    }
+
+    private Func<UpdatesContext, Task>? DiagWrap(string name, Func<UpdatesContext, Task>? op, System.Text.StringBuilder log)
+        => op == null ? null : async c =>
+        {
+            if (name != "op0") await DiagRaw(log, "before " + name);
+            await op(c);
+            var tracked = c.ChangeTracker.Entries()
+                .Where(e => e.Metadata.ClrType.Name is "Ingredient" or "Baked" or "Cake" or "CupCake" or "Muffin" or "Tin" or "Top")
+                .Select(e => $"{e.Metadata.ClrType.Name}:{e.State}:" + string.Join(",", e.Properties
+                    .Where(p => p.Metadata.Name is "Id" or "BakedId" or "Name" or "IngredientName" or "TinName" or "MuffinId")
+                    .Select(p => $"{p.Metadata.Name}={p.CurrentValue}")));
+            log.AppendLine($"  {name} tracked: [{string.Join("; ", tracked)}]");
+        };
+
+    private async Task DiagRaw(System.Text.StringBuilder log, string label)
+    {
+        using var ctx = CreateContext();
+        var tables = ctx.Model.GetEntityTypes()
+            .Where(t => t.ClrType.Name is "Baked" or "Cake" or "CupCake" or "Muffin" or "Ingredient" or "Tin" or "Top")
+            .Select(t => t.GetTableName()).OfType<string>().Select(t => t.Split('.')[^1]).Distinct().ToList();
+        var cluster = await Cluster.ConnectAsync(CouchbaseTestEnvironment.ConnectionString, CouchbaseTestEnvironment.Username, CouchbaseTestEnvironment.Password);
+        try
+        {
+            foreach (var table in tables)
+            {
+                var q = $"SELECT RAW META(d).id || ' ' || ENCODE_JSON(d) FROM `{CouchbaseTestEnvironment.Bucket}`.`{Fixture.TestStore.Name}`.`{table}` AS d";
+                var result = await cluster.QueryAsync<string>(q, new global::Couchbase.Query.QueryOptions().ScanConsistency(global::Couchbase.Query.QueryScanConsistency.RequestPlus));
+                var rows = new List<string>();
+                await foreach (var row in result.Rows) rows.Add(row);
+                log.AppendLine($"  raw {table} {label} ({rows.Count}): [{string.Join("; ", rows)}]");
+            }
+        }
+        finally
+        {
+            await cluster.DisposeAsync();
+        }
     }
 
     public class UpdatesCouchbaseFixture : UpdatesRelationalFixture
