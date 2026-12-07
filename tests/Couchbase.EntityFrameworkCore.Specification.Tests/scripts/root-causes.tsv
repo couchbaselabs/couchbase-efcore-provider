@@ -5,6 +5,7 @@
 # tests the cause fails, for causes that only a prototype of the fix could tell apart. The first
 # matching row wins, so put narrow patterns before broad ones. When a fix removes a cause, delete
 # its row (and its test list).
+key-not-creation-order	Values differ	The test expects sequence-generated keys in creation order; each query node caches its own block of values, so a later save can get a smaller key	CBEF-145		key-not-creation-order.txt
 null-vs-missing		A null check is written as IS NULL / IS NOT NULL, which treats a MISSING field (absent, or from a LEFT JOIN with no match) as not null; IS [NOT] VALUED covers both	CBEF-144		null-vs-missing.txt
 scalar-subquery-not-raw		A scalar subquery is written without SELECT RAW, so (SELECT x ... LIMIT 1)[0] is an object, not a value	CBEF-144		scalar-subquery-not-raw.txt
 offset-limit-minus-one		Skip without Take is written as LIMIT -1 OFFSET n, which returns no rows	CBEF-144		offset-limit-minus-one.txt

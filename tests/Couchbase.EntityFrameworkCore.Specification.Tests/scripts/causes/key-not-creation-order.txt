@@ -1,0 +1,7 @@
+# Measured with diagnostics: the test reads entities whose sort key is null, so they come back in key
+# order, and it expects the first one created to come first. Sequence keys are unique but not in
+# creation order on a cluster with several query nodes. Flaky: the tests are also in flaky.txt.
+Couchbase.EntityFrameworkCore.SpecificationTests.Tier2.ManyToManyTrackingCouchbaseTest.Can_Attach_or_Update_a_many_to_many_with_mixed_set_and_unset_keys(useUpdate: False, async: False)
+Couchbase.EntityFrameworkCore.SpecificationTests.Tier2.ManyToManyTrackingCouchbaseTest.Can_Attach_or_Update_a_many_to_many_with_mixed_set_and_unset_keys(useUpdate: False, async: True)
+Couchbase.EntityFrameworkCore.SpecificationTests.Tier2.ManyToManyTrackingCouchbaseTest.Can_Attach_or_Update_a_many_to_many_with_mixed_set_and_unset_keys(useUpdate: True, async: False)
+Couchbase.EntityFrameworkCore.SpecificationTests.Tier2.ManyToManyTrackingCouchbaseTest.Can_Attach_or_Update_a_many_to_many_with_mixed_set_and_unset_keys(useUpdate: True, async: True)
