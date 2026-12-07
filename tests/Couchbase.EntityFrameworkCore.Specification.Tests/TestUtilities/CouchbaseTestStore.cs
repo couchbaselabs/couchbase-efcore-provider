@@ -130,9 +130,15 @@ public class CouchbaseTestStore : TestStore
                     continue;
                 }
 
-                await cluster.QueryAsync<object>(
+                // QueryAsync returns once the response starts, not when the statement ends. Read the
+                // result to the end, or the DELETE can still be running when the seed starts, and
+                // delete documents the seed has just written.
+                var result = await cluster.QueryAsync<object>(
                     $"DELETE FROM `{CouchbaseTestEnvironment.Bucket}`.`{Name}`.`{collection.Name}`",
                     new global::Couchbase.Query.QueryOptions().ScanConsistency(global::Couchbase.Query.QueryScanConsistency.RequestPlus));
+                await foreach (var _ in result.Rows)
+                {
+                }
             }
         }
         finally
