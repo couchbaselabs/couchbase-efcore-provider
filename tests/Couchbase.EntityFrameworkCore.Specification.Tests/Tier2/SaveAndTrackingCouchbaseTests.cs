@@ -76,7 +76,8 @@ public class UpdatesCouchbaseTest(UpdatesCouchbaseTest.UpdatesCouchbaseFixture f
         }
         catch (Exception e)
         {
-            try { await DiagRaw(log, "after failure"); } catch (Exception d) { log.AppendLine("raw dump failed: " + d.Message); }
+            try { await DiagRaw(log, "after failure", kvScan: true); } catch (Exception d) { log.AppendLine("raw dump failed: " + d.Message); }
+            try { await Task.Delay(5000); await DiagRaw(log, "5 s later"); } catch (Exception d) { log.AppendLine("raw dump 2 failed: " + d.Message); }
             throw new Xunit.Sdk.XunitException("DIAG\n" + log + "\n---- " + e.Message, e);
         }
         finally
@@ -109,7 +110,7 @@ public class UpdatesCouchbaseTest(UpdatesCouchbaseTest.UpdatesCouchbaseFixture f
             log.AppendLine($"  {name} tracked: [{string.Join("; ", tracked)}]");
         };
 
-    private async Task DiagRaw(System.Text.StringBuilder log, string label)
+    private async Task DiagRaw(System.Text.StringBuilder log, string label, bool kvScan = false)
     {
         using var ctx = CreateContext();
         var tables = ctx.Model.GetEntityTypes()
@@ -125,6 +126,21 @@ public class UpdatesCouchbaseTest(UpdatesCouchbaseTest.UpdatesCouchbaseFixture f
                 var rows = new List<string>();
                 await foreach (var row in result.Rows) rows.Add(row);
                 log.AppendLine($"  raw {table} {label} ({rows.Count}): [{string.Join("; ", rows)}]");
+                if (kvScan)
+                {
+                    var bucket = await cluster.BucketAsync(CouchbaseTestEnvironment.Bucket);
+                    var coll = bucket.Scope(Fixture.TestStore.Name).Collection(table);
+                    var ids = new List<string>();
+                    await foreach (var item in coll.ScanAsync(new global::Couchbase.KeyValue.RangeScan.RangeScan(), new global::Couchbase.KeyValue.RangeScan.ScanOptions().IdsOnly(true)))
+                        ids.Add(item.Id);
+                    log.AppendLine($"  kv scan {table} ({ids.Count}): [{string.Join("; ", ids)}]");
+                    var ex = await cluster.QueryAsync<object>("EXPLAIN " + q);
+                    await foreach (var row in ex.Rows)
+                    {
+                        var plan = row?.ToString() ?? "";
+                        log.AppendLine($"  plan {table}: " + string.Join(",", System.Text.RegularExpressions.Regex.Matches(plan, "\"#operator\":\\s*\"(\\w+)\"").Select(m => m.Groups[1].Value)));
+                    }
+                }
             }
         }
         finally
