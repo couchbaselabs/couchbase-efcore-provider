@@ -10,15 +10,23 @@ env:
   SPEC_PROJECT: tests/Couchbase.EntityFrameworkCore.Specification.Tests
 jobs:
   repro:
-    name: repro (${{ matrix.version }})
+    name: repro (${{ matrix.version }}, stats=${{ matrix.stats }})
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         version: ["8.0.1", "8.0.3"]
+        stats: ["none", "delete", "update"]
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Build
+        run: |
+          dotnet restore "$SPEC_PROJECT/Couchbase.EntityFrameworkCore.Specification.Tests.csproj"
+          dotnet build "$SPEC_PROJECT/Couchbase.EntityFrameworkCore.Specification.Tests.csproj" -c Release --no-restore
       - name: Install cbdinocluster
         run: |
           mkdir -p "$HOME/bin"
@@ -53,13 +61,28 @@ jobs:
             echo "COUCHBASE_BUCKET=default"
             echo "NODES=$(echo "$CONNSTR" | sed -E 's#^couchbases?://##; s#[/?].*##; s#:[0-9]+##g')"
           } >> "$GITHUB_ENV"
+      - name: Run the TPC GearsOfWar class
+        env:
+          COUCHBASE_SPEC_STATS: ${{ matrix.stats }}
+        run: |
+          "$SPEC_PROJECT/scripts/run-suites.sh" --no-build --out "$RUNNER_TEMP/spec-results" TPCGearsOfWarQueryCouchbaseTest > "$RUNNER_TEMP/spec.log" 2>&1 || true
+          grep -E "STATS|^Run:|New failures|Conditional_Navigation" "$RUNNER_TEMP/spec.log" | head -20 || true
+      - name: Probe each query node
+        run: |
+          set -o pipefail
+          { echo "### stats=${{ matrix.stats }}"; grep -E "STATS" "$RUNNER_TEMP/spec.log" | head -5 || true
+            python3 "$SPEC_PROJECT/scripts/compare-baseline.py" --results "$RUNNER_TEMP/spec-results" | grep -iE "Conditional_Navigation|^Run|New failures" || true
+            bash repro/per-node.sh "$NODES" 50; } | tee "$RUNNER_TEMP/probe-${{ matrix.version }}-${{ matrix.stats }}.txt"
       - name: Warm-cache repro (plain SQL++)
-        run: set -o pipefail; bash repro/warm-repro.sh "$NODES" 50 | tee "$RUNNER_TEMP/probe-${{ matrix.version }}.txt"
+        if: matrix.stats == 'none'
+        run: set -o pipefail; bash repro/warm-repro.sh "$NODES" 50 | tee -a "$RUNNER_TEMP/probe-${{ matrix.version }}-${{ matrix.stats }}.txt"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: probe-${{ matrix.version }}
-          path: ${{ runner.temp }}/probe-${{ matrix.version }}.txt
+          name: probe-${{ matrix.version }}-${{ matrix.stats }}
+          path: |
+            ${{ runner.temp }}/probe-${{ matrix.version }}-${{ matrix.stats }}.txt
+            ${{ runner.temp }}/spec-results
       - name: Remove cluster
         if: always() && env.CBDINO_CLUSTER_ID != ''
         run: cbdinocluster rm "$CBDINO_CLUSTER_ID" || true

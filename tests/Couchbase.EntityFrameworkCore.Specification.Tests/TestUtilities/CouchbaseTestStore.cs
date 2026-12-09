@@ -37,6 +37,46 @@ public class CouchbaseTestStore : TestStore
         {
             await seed(context);
         }
+
+        await ResetOptimizerStatisticsAsync();
+    }
+
+    // TEMP experiment: COUCHBASE_SPEC_STATS = "delete" | "update" | unset (no change).
+    private async Task ResetOptimizerStatisticsAsync()
+    {
+        var mode = Environment.GetEnvironmentVariable("COUCHBASE_SPEC_STATS");
+        if (mode is not ("delete" or "update")) return;
+
+        var cluster = await Cluster.ConnectAsync(
+            CouchbaseTestEnvironment.ConnectionString,
+            CouchbaseTestEnvironment.Username,
+            CouchbaseTestEnvironment.Password);
+        try
+        {
+            var bucket = await cluster.BucketAsync(CouchbaseTestEnvironment.Bucket);
+            var scopeSpec = (await bucket.Collections.GetAllScopesAsync()).FirstOrDefault(s => s.Name == Name);
+            if (scopeSpec == null) return;
+            foreach (var collection in scopeSpec.Collections)
+            {
+                var keyspace = $"`{CouchbaseTestEnvironment.Bucket}`.`{Name}`.`{collection.Name}`";
+                try
+                {
+                    var result = await cluster.QueryAsync<object>(
+                        mode == "delete" ? $"UPDATE STATISTICS FOR {keyspace} DELETE ALL" : $"UPDATE STATISTICS FOR {keyspace} INDEX ALL");
+                    await foreach (var _ in result.Rows)
+                    {
+                    }
+                }
+                catch (CouchbaseException e)
+                {
+                    Console.Error.WriteLine($"STATS {mode} failed for {keyspace}: {e.Message} {e.Context}");
+                }
+            }
+        }
+        finally
+        {
+            await cluster.DisposeAsync();
+        }
     }
 
     /// <summary>

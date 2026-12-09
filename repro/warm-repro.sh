@@ -81,8 +81,12 @@ setup w0; load w0; cache w0; per_node w0
 echo "=== W1. the statements run on EVERY node while the collections are empty, then the data"
 setup w1; for n in "${NODES[@]}"; do warm w1 "$n"; done; cache w1; load w1; cache w1; per_node w1
 
-echo "=== W2. the statements run on node ${NODES[0]} ONLY while the collections are empty, then the data"
-setup w2; warm w2 "${NODES[0]}"; load w2; cache w2; per_node w2
+echo "=== X1. W1 state, then UPDATE STATISTICS ... INDEX ALL on each collection"
+setup x1; for n in "${NODES[@]}"; do warm x1 "$n"; done; load x1
+for c in Gears Officers Cities; do ok "UPDATE STATISTICS FOR $B.x1.$c INDEX ALL"; done
+cache x1; per_node x1
 
-echo "=== W3. W1 after 2 minutes"
-sleep 120; cache w1; per_node w1
+echo "=== X2. W1 state, then UPDATE STATISTICS ... DELETE ALL on each collection"
+setup x2; for n in "${NODES[@]}"; do warm x2 "$n"; done; load x2
+for c in Gears Officers Cities; do ok "UPDATE STATISTICS FOR $B.x2.$c DELETE ALL"; done
+cache x2; per_node x2
