@@ -54,7 +54,7 @@ FROM (
     UNION ALL
     SELECT d0.Nickname, d0.AssignedCityName, d0.CityOfBirthName, d0.FullName FROM $B.$S.Officers AS d0
 ) AS u
-LEFT JOIN $B.$S.$2 AS d1 ON u.AssignedCityName = d1.Name
+LEFT JOIN $B.$S.$2 AS d1 ${4:-} ON u.AssignedCityName = d1.Name
 INNER JOIN $B.$S.Cities AS d2 ON u.CityOfBirthName = d2.Name
 WHERE $3
 SQL
@@ -80,6 +80,13 @@ P1='{"max_parallelism":1}'
 NOCBO='{"use_cbo":false}'
 
 echo "=== $RUNS runs per case"
+run "trivial,  USE NL on d1"  "$(stmt u.Nickname Cities "$TRIVIAL_WHERE" 'USE NL')"               "$NONE" "$T_OK"
+run "sameType, USE NL on d1"  "$(stmt 'u.Nickname, u.FullName' Cities "$SAMETYPE_WHERE" 'USE NL')" "$NONE" "$S_OK"
+run "trivial,  USE HASH(probe) on d1"  "$(stmt u.Nickname Cities "$TRIVIAL_WHERE" 'USE HASH(probe)')" "$NONE" "$T_OK"
+echo "=== EXPLAIN, trivial, USE NL on d1"
+q "EXPLAIN $(stmt u.Nickname Cities "$TRIVIAL_WHERE" 'USE NL')" | jq -c .results
+echo "=== EXPLAIN, trivial, default, before statistics"
+q "EXPLAIN $(stmt u.Nickname Cities "$TRIVIAL_WHERE")" | jq -c .results
 for case in "default|$NONE" "max_parallelism=1|$P1" "use_cbo=false|$NOCBO"; do
   name=${case%%|*}; extra=${case#*|}
   run "trivial,  $name"                    "$(stmt u.Nickname Cities "$TRIVIAL_WHERE")"               "$extra" "$T_OK"
