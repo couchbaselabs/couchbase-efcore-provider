@@ -69,7 +69,22 @@ per_node harness "$H"
 
 cache() { echo "  dictionary cache for $1: $(q "${NODES[0]}" "SELECT c.node, c.\`keyspace\`, c.docCount FROM system:dictionary_cache AS c WHERE c.\`scope\` = '$1' AND c.\`keyspace\` IN ['Gears','Officers','Cities'] ORDER BY c.node, c.\`keyspace\`" | jq -c '.results // .errors')"; }
 cache "$H"
+echo "=== A2. harness scope: discriminators per node"
+for n in "${NODES[@]}"; do
+  base=$(stmt "$H" u.Nickname "$TW")
+  for v in "same text|$base|{}" "text + comment|$base /* x */|{}" "use_cbo=false|$base|{\"use_cbo\":false}"; do
+    IFS='|' read -r name s extra <<<"$v"
+    echo "  node $n $name: $(q "$n" "$s" "$extra" | jq -c '[.results[].Nickname] | sort') plan: $(q "$n" "EXPLAIN $s" "$extra" | plan_summary)"
+  done
+  echo "  node $n prepareds: $(q "$n" "SELECT p.name, p.node, p.uses, SUBSTR(p.statement, 0, 60) AS stmt FROM system:prepareds AS p" | jq -c '.results | length') entries"
+done
+echo "  prepareds mentioning Cities: $(q "${NODES[0]}" "SELECT p.node, p.name, p.uses, p.encoded_plan IS NOT MISSING AS has_plan, SUBSTR(p.statement, 0, 120) AS stmt FROM system:prepareds AS p WHERE CONTAINS(p.statement, 'Cities')" | jq -c '.results')" | cut -c1-3000
+echo "  full dictionary cache, harness, Cities:"
+q "${NODES[0]}" "SELECT c.* FROM system:dictionary_cache AS c WHERE c.\`scope\` = '$H' AND c.\`keyspace\` = 'Cities'" | jq -c '.results[]' | cut -c1-1500
+echo "  query settings per node:"
+for n in "${NODES[@]}"; do echo "    $n: $(curl -sS -u "$AUTH" "http://$n:8093/admin/settings" | jq -c '{"use-cbo", "n1ql-feat-ctrl", "plan-cache"}' 2>/dev/null)"; done
 
+exit 0
 echo "=== B. standalone scope $R: copy the harness's index definitions onto empty collections, then copy the documents"
 ok "CREATE SCOPE $B.$R IF NOT EXISTS"
 for c in Gears Officers Cities; do ok "CREATE COLLECTION $B.$R.$c IF NOT EXISTS"; done
