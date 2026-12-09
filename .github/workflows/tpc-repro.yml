@@ -1,0 +1,57 @@
+# TEMPORARY (never merge): standalone SQL++ repro on a cbdino 3-node cluster.
+name: TPC repro
+on:
+  push:
+    branches: [diag/tpc-repro]
+permissions:
+  contents: read
+jobs:
+  repro:
+    name: repro (${{ matrix.version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ["8.0.1", "8.0.3", "7.6.6"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install cbdinocluster
+        run: |
+          mkdir -p "$HOME/bin"
+          wget -nv -O "$HOME/bin/cbdinocluster" \
+            "https://github.com/couchbaselabs/cbdinocluster/releases/download/v0.0.131/cbdinocluster-linux-amd64"
+          chmod +x "$HOME/bin/cbdinocluster"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+      - name: Initialize cbdinocluster
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: cbdinocluster -v init --auto
+      - name: Start cluster
+        run: |
+          cat > cluster.yml <<YAML
+          nodes:
+            - count: 3
+              version: ${{ matrix.version }}
+              services: [kv, n1ql, index, fts]
+          buckets:
+            default:
+              settings:
+                ram-quota-mb: 256
+                num-replicas: 1
+          YAML
+          ID=$(cbdinocluster -v alloc --def="$(cat cluster.yml)")
+          CONNSTR=$(cbdinocluster connstr "$ID")
+          echo "CBDINO_CLUSTER_ID=$ID" >> "$GITHUB_ENV"
+          HOST=$(echo "$CONNSTR" | sed -E 's#^couchbases?://##; s#[,:/?].*##')
+          echo "QUERY_HOST=$HOST" >> "$GITHUB_ENV"
+      - name: Repro
+        run: bash repro/tpc-repro.sh "$QUERY_HOST" 50 | tee "$RUNNER_TEMP/repro-${{ matrix.version }}.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: repro-${{ matrix.version }}
+          path: ${{ runner.temp }}/repro-${{ matrix.version }}.txt
+      - name: Remove cluster
+        if: always() && env.CBDINO_CLUSTER_ID != ''
+        run: cbdinocluster rm "$CBDINO_CLUSTER_ID" || true
