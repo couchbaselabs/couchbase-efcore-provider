@@ -1,21 +1,31 @@
-# TEMPORARY (never merge): standalone SQL++ repro on a cbdino 3-node cluster.
+# TEMPORARY (never merge): per-node probe of the dropped-WHERE plan on 8.0.x.
 name: TPC repro
 on:
   push:
     branches: [diag/tpc-repro]
 permissions:
   contents: read
+env:
+  DOTNET_NOLOGO: 1
+  SPEC_PROJECT: tests/Couchbase.EntityFrameworkCore.Specification.Tests
 jobs:
   repro:
     name: repro (${{ matrix.version }})
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        version: ["8.0.1", "8.0.3", "7.6.6"]
+        version: ["8.0.1", "8.0.3"]
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Build
+        run: |
+          dotnet restore "$SPEC_PROJECT/Couchbase.EntityFrameworkCore.Specification.Tests.csproj"
+          dotnet build "$SPEC_PROJECT/Couchbase.EntityFrameworkCore.Specification.Tests.csproj" -c Release --no-restore
       - name: Install cbdinocluster
         run: |
           mkdir -p "$HOME/bin"
@@ -42,16 +52,25 @@ jobs:
           YAML
           ID=$(cbdinocluster -v alloc --def="$(cat cluster.yml)")
           CONNSTR=$(cbdinocluster connstr "$ID")
-          echo "CBDINO_CLUSTER_ID=$ID" >> "$GITHUB_ENV"
-          HOST=$(echo "$CONNSTR" | sed -E 's#^couchbases?://##; s#[,:/?].*##')
-          echo "QUERY_HOST=$HOST" >> "$GITHUB_ENV"
-      - name: Repro
-        run: set -o pipefail; bash repro/tpc-repro.sh "$QUERY_HOST" 50 | tee "$RUNNER_TEMP/repro-${{ matrix.version }}.txt"
+          {
+            echo "CBDINO_CLUSTER_ID=$ID"
+            echo "COUCHBASE_CONNECTION_STRING=$CONNSTR"
+            echo "COUCHBASE_USERNAME=Administrator"
+            echo "COUCHBASE_PASSWORD=password"
+            echo "COUCHBASE_BUCKET=default"
+            echo "NODES=$(echo "$CONNSTR" | sed -E 's#^couchbases?://##; s#[/?].*##; s#:[0-9]+##g')"
+          } >> "$GITHUB_ENV"
+      - name: Run the TPC GearsOfWar class (creates and seeds the harness scope)
+        run: |
+          "$SPEC_PROJECT/scripts/run-suites.sh" --no-build --out "$RUNNER_TEMP/spec-results" TPCGearsOfWarQueryCouchbaseTest > "$RUNNER_TEMP/spec.log" 2>&1 || true
+          tail -5 "$RUNNER_TEMP/spec.log"
+      - name: Probe each query node
+        run: set -o pipefail; bash repro/per-node.sh "$NODES" 50 | tee "$RUNNER_TEMP/probe-${{ matrix.version }}.txt"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: repro-${{ matrix.version }}
-          path: ${{ runner.temp }}/repro-${{ matrix.version }}.txt
+          name: probe-${{ matrix.version }}
+          path: ${{ runner.temp }}/probe-${{ matrix.version }}.txt
       - name: Remove cluster
         if: always() && env.CBDINO_CLUSTER_ID != ''
         run: cbdinocluster rm "$CBDINO_CLUSTER_ID" || true
