@@ -19,13 +19,6 @@ jobs:
         version: ["8.0.1", "8.0.3"]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          global-json-file: global.json
-      - name: Build
-        run: |
-          dotnet restore "$SPEC_PROJECT/Couchbase.EntityFrameworkCore.Specification.Tests.csproj"
-          dotnet build "$SPEC_PROJECT/Couchbase.EntityFrameworkCore.Specification.Tests.csproj" -c Release --no-restore
       - name: Install cbdinocluster
         run: |
           mkdir -p "$HOME/bin"
@@ -60,12 +53,8 @@ jobs:
             echo "COUCHBASE_BUCKET=default"
             echo "NODES=$(echo "$CONNSTR" | sed -E 's#^couchbases?://##; s#[/?].*##; s#:[0-9]+##g')"
           } >> "$GITHUB_ENV"
-      - name: Run the TPC GearsOfWar class (creates and seeds the harness scope)
-        run: |
-          "$SPEC_PROJECT/scripts/run-suites.sh" --no-build --out "$RUNNER_TEMP/spec-results" TPCGearsOfWarQueryCouchbaseTest > "$RUNNER_TEMP/spec.log" 2>&1 || true
-          tail -5 "$RUNNER_TEMP/spec.log"
-      - name: Probe each query node
-        run: set -o pipefail; bash repro/per-node.sh "$NODES" 50 | tee "$RUNNER_TEMP/probe-${{ matrix.version }}.txt"
+      - name: Warm-cache repro (plain SQL++)
+        run: set -o pipefail; bash repro/warm-repro.sh "$NODES" 50 | tee "$RUNNER_TEMP/probe-${{ matrix.version }}.txt"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
