@@ -31,17 +31,17 @@ for c in Gears Officers Cities CitiesCopy; do
   done
 done
 
-ok "UPSERT INTO $B.$S.Cities (KEY k, VALUE v) VALUES
+ok "UPSERT INTO $B.$S.Cities (KEY, VALUE) VALUES
   ('Ephyra',  {'Name':'Ephyra',  'Nation':'Tyrus'}),
   ('Hanover', {'Name':'Hanover', 'Nation':null}),
   ('Jacinto', {'Name':'Jacinto', 'Nation':'Tyrus'}),
   ('Unknown', {'Name':'Unknown', 'Nation':null})"
 ok "UPSERT INTO $B.$S.CitiesCopy (KEY k, VALUE v) SELECT META(c).id AS k, c AS v FROM $B.$S.Cities AS c"
-ok "UPSERT INTO $B.$S.Gears (KEY k, VALUE v) VALUES
+ok "UPSERT INTO $B.$S.Gears (KEY, VALUE) VALUES
   ('Cole Train_1', {'Nickname':'Cole Train', 'FullName':'Augustus Cole',    'AssignedCityName':'Jacinto', 'CityOfBirthName':'Hanover'}),
   ('Dom_1',        {'Nickname':'Dom',        'FullName':'Dominic Santiago', 'AssignedCityName':'Ephyra',  'CityOfBirthName':'Ephyra'}),
   ('Paduk_2',      {'Nickname':'Paduk',      'FullName':'Garron Paduk',     'AssignedCityName':'Unknown', 'CityOfBirthName':'Unknown'})"
-ok "UPSERT INTO $B.$S.Officers (KEY k, VALUE v) VALUES
+ok "UPSERT INTO $B.$S.Officers (KEY, VALUE) VALUES
   ('Baird_1',  {'Nickname':'Baird',  'FullName':'Damon Baird',  'AssignedCityName':'Jacinto', 'CityOfBirthName':'Unknown'}),
   ('Marcus_1', {'Nickname':'Marcus', 'FullName':'Marcus Fenix', 'AssignedCityName':null,      'CityOfBirthName':'Jacinto'})"
 

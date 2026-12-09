@@ -46,7 +46,7 @@ jobs:
           HOST=$(echo "$CONNSTR" | sed -E 's#^couchbases?://##; s#[,:/?].*##')
           echo "QUERY_HOST=$HOST" >> "$GITHUB_ENV"
       - name: Repro
-        run: bash repro/tpc-repro.sh "$QUERY_HOST" 50 | tee "$RUNNER_TEMP/repro-${{ matrix.version }}.txt"
+        run: set -o pipefail; bash repro/tpc-repro.sh "$QUERY_HOST" 50 | tee "$RUNNER_TEMP/repro-${{ matrix.version }}.txt"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
