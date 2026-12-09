@@ -67,6 +67,9 @@ per_node() { # label scope
 echo "=== A. harness scope $H, $RUNS runs per node (correct: trivial without Dom; sameType without Paduk)"
 per_node harness "$H"
 
+cache() { echo "  dictionary cache for $1: $(q "${NODES[0]}" "SELECT c.node, c.\`keyspace\`, c.docCount FROM system:dictionary_cache AS c WHERE c.\`scope\` = '$1' AND c.\`keyspace\` IN ['Gears','Officers','Cities'] ORDER BY c.node, c.\`keyspace\`" | jq -c '.results // .errors')"; }
+cache "$H"
+
 echo "=== B. standalone scope $R: copy the harness's index definitions onto empty collections, then copy the documents"
 ok "CREATE SCOPE $B.$R IF NOT EXISTS"
 for c in Gears Officers Cities; do ok "CREATE COLLECTION $B.$R.$c IF NOT EXISTS"; done
@@ -88,9 +91,28 @@ while read -r ix; do
 done
 for c in Gears Officers Cities; do ok "UPSERT INTO $B.$R.$c (KEY k, VALUE v) SELECT META(x).id AS k, x AS v FROM $B.$H.$c AS x"; done
 echo "  documents: $(q "${NODES[0]}" "SELECT RAW [(SELECT RAW COUNT(*) FROM $B.$R.Gears)[0], (SELECT RAW COUNT(*) FROM $B.$R.Officers)[0], (SELECT RAW COUNT(*) FROM $B.$R.Cities)[0]]" | jq -c '.results[0]')"
-echo "  statistics: $(q "${NODES[0]}" "SELECT d.keyspace, d.docCount FROM system:dictionary AS d WHERE d.\`scope\` = '$R'" | jq -c .results)"
+echo "  statistics: $(q "${NODES[0]}" "SELECT d.\`keyspace\`, d.docCount FROM system:dictionary AS d WHERE d.\`scope\` = '$R'" | jq -c .results)"
+cache "$R"
 per_node standalone "$R"
 
 echo "=== C. scope $R after UPDATE STATISTICS"
 for c in Gears Officers Cities; do ok "UPDATE STATISTICS FOR $B.$R.$c INDEX ALL"; done
 per_node after-stats "$R"
+
+echo "=== D. scope repro3: same indexes; UPDATE STATISTICS while the collections are empty; then the documents"
+R3=repro3
+ok "CREATE SCOPE $B.$R3 IF NOT EXISTS"
+for c in Gears Officers Cities; do ok "CREATE COLLECTION $B.$R3.$c IF NOT EXISTS"; done
+sleep 5
+for c in Gears Officers Cities; do
+  for _ in 1 2 3 4 5 6 7 8 9 10; do r=$(q "${NODES[0]}" "CREATE PRIMARY INDEX IF NOT EXISTS ON $B.$R3.$c"); [ "$(jq -r .status <<<"$r")" = success ] && break; sleep 3; done
+done
+for c in Gears Officers; do for k in AssignedCityName CityOfBirthName; do
+  for _ in 1 2 3 4 5 6 7 8 9 10; do r=$(q "${NODES[0]}" "CREATE INDEX ix_$k IF NOT EXISTS ON $B.$R3.$c($k)"); [ "$(jq -r .status <<<"$r")" = success ] && break; sleep 3; done
+done; done
+for c in Gears Officers Cities; do ok "UPDATE STATISTICS FOR $B.$R3.$c INDEX ALL"; done
+for c in Gears Officers Cities; do ok "UPSERT INTO $B.$R3.$c (KEY k, VALUE v) SELECT META(x).id AS k, x AS v FROM $B.$H.$c AS x"; done
+echo "  statistics: $(q "${NODES[0]}" "SELECT d.\`keyspace\`, d.docCount FROM system:dictionary AS d WHERE d.\`scope\` = '$R3'" | jq -c '.results // .errors')"
+cache "$R3"
+per_node stats-on-empty "$R3"
+cache "$R3"
