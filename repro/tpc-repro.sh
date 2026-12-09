@@ -48,14 +48,14 @@ ok "UPSERT INTO $B.$S.Officers (KEY, VALUE) VALUES
 # $1 = select list, $2 = keyspace for d1, $3 = WHERE predicate on the chosen city
 stmt() {
   cat <<SQL
-SELECT $1
+SELECT ${HINT:-}$1
 FROM (
     SELECT d.Nickname, d.AssignedCityName, d.CityOfBirthName, d.FullName FROM $B.$S.Gears AS d
     UNION ALL
     SELECT d0.Nickname, d0.AssignedCityName, d0.CityOfBirthName, d0.FullName FROM $B.$S.Officers AS d0
 ) AS u
 LEFT JOIN $B.$S.$2 AS d1 ${4:-} ON u.AssignedCityName = d1.Name
-INNER JOIN $B.$S.Cities AS d2 ON u.CityOfBirthName = d2.Name
+INNER JOIN $B.$S.Cities AS d2 ${D2HINT:-} ON u.CityOfBirthName = d2.Name
 WHERE $3
 SQL
 }
@@ -83,6 +83,13 @@ echo "=== $RUNS runs per case"
 run "trivial,  USE NL on d1"  "$(stmt u.Nickname Cities "$TRIVIAL_WHERE" 'USE NL')"               "$NONE" "$T_OK"
 run "sameType, USE NL on d1"  "$(stmt 'u.Nickname, u.FullName' Cities "$SAMETYPE_WHERE" 'USE NL')" "$NONE" "$S_OK"
 run "trivial,  USE HASH(probe) on d1"  "$(stmt u.Nickname Cities "$TRIVIAL_WHERE" 'USE HASH(probe)')" "$NONE" "$T_OK"
+for h in "/*+ JOIN_ORDER(d2, u, d1) USE_NL(u) USE_NL(d1) */ " "/*+ JOIN_ORDER(d2, u, d1) */ " "/*+ ORDERED */ "; do
+  HINT=$h run "trivial,  hint $h"  "$(HINT=$h stmt u.Nickname Cities "$TRIVIAL_WHERE")" "$NONE" "$T_OK"
+  HINT=$h run "sameType, hint $h"  "$(HINT=$h stmt 'u.Nickname, u.FullName' Cities "$SAMETYPE_WHERE")" "$NONE" "$S_OK"
+  echo "=== EXPLAIN, trivial, hint $h"
+  q "EXPLAIN $(HINT=$h stmt u.Nickname Cities "$TRIVIAL_WHERE")" | jq -c .results
+done
+run "trivial,  USE NL on d2"  "$(D2HINT='USE NL' stmt u.Nickname Cities "$TRIVIAL_WHERE")" "$NONE" "$T_OK"
 echo "=== EXPLAIN, trivial, USE NL on d1"
 q "EXPLAIN $(stmt u.Nickname Cities "$TRIVIAL_WHERE" 'USE NL')" | jq -c .results
 echo "=== EXPLAIN, trivial, default, before statistics"
