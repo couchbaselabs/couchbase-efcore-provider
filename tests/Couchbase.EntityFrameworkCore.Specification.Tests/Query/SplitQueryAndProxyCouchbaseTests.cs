@@ -5,7 +5,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Query;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.EntityFrameworkCore.TestUtilities;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Couchbase.EntityFrameworkCore.SpecificationTests.Query;
@@ -81,6 +83,20 @@ public class ProxyGraphUpdatesWithLazyLoadingCouchbaseTest(ProxyGraphUpdatesWith
 
     protected override bool DoesChangeTracking => false;
 
+    // Saves do not use the test transaction, so reseed after each test (as GraphUpdatesCouchbaseTest
+    // does). Otherwise each test sees the data that earlier tests left behind.
+    protected override void UseTransaction(DatabaseFacade facade, IDbContextTransaction transaction) { }
+
+    protected override async Task ExecuteWithStrategyInTransactionAsync(
+        Func<DbContext, Task> testOperation,
+        Func<DbContext, Task>? nestedTestOperation1 = null,
+        Func<DbContext, Task>? nestedTestOperation2 = null,
+        Func<DbContext, Task>? nestedTestOperation3 = null)
+    {
+        try { await base.ExecuteWithStrategyInTransactionAsync(testOperation, nestedTestOperation1, nestedTestOperation2, nestedTestOperation3); }
+        finally { await Fixture.ReseedAsync(); }
+    }
+
     public class ProxyGraphUpdatesCouchbaseFixture : ProxyGraphUpdatesFixtureBase
     {
         protected override string StoreName => "ProxyGraphLazyLoadingUpdatesTest";
@@ -89,7 +105,13 @@ public class ProxyGraphUpdatesWithLazyLoadingCouchbaseTest(ProxyGraphUpdatesWith
 
         public override DbContextOptionsBuilder AddOptions(DbContextOptionsBuilder builder)
             => base.AddOptions(builder.UseLazyLoadingProxies())
+                .AddInterceptors(NoOpTransactionInterceptor.Instance)
                 .ConfigureWarnings(w => w.Ignore(RelationalEventId.MultipleCollectionIncludeWarning));
+
+        // UseLazyLoadingProxies needs the proxy services in the internal service provider, which
+        // the test infrastructure builds (as EF Core's SQL Server version of this fixture does).
+        protected override IServiceCollection AddServices(IServiceCollection serviceCollection)
+            => base.AddServices(serviceCollection.AddEntityFrameworkProxies());
 
         protected override void OnModelCreating(ModelBuilder modelBuilder, DbContext context)
         {
