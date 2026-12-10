@@ -30,8 +30,11 @@ outcome is ignored, so a list taken from one run can't drop a flaky test that ha
 When a run of unchanged code has a new failure, check whether the test is flaky with
 `scripts/find-flaky.py --runs <run> <run> ...`, giving it several runs of the same code (for
 example downloaded nightly runs); `--update` moves the tests it finds into `flaky.txt`. It also
-lists the `flaky.txt` entries that passed in every run (remove them) or failed in every run (move
-them to `known-failures.txt`); check these by hand.
+lists the `flaky.txt` entries that passed in every run or failed in every run. With `--update`, an
+entry that ran in at least 7 of the runs (`--min-runs`) with the same outcome each time leaves
+`flaky.txt`: one that always passed is removed, and one that always failed moves to
+`known-failures.txt`. A test that fails rarely can pass 7 runs by chance; if it fails again, the
+next run reports it as a new failure, and `find-flaky.py` adds it back.
 
 The suites need a Couchbase cluster with a bucket they can create scopes in. EF's transaction
 suite needs a multi-node cluster: a single node hides the node-pinning that SQL++ transactions
