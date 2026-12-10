@@ -47,6 +47,9 @@ public class CouchbaseComplianceTest : RelationalComplianceTestBase
         typeof(MigrationsTestBase<>),
         typeof(MigrationsSqlGeneratorTestBase),
         typeof(MigrationsInfrastructureTestBase<>),
+
+        // Design-time services for reverse engineering and migrations scaffolding: Couchbase has no
+        // schema to scaffold from and no migrations.
         typeof(DesignTimeTestBase<>),
 
         // Stored procedures: Couchbase has none.
@@ -61,15 +64,12 @@ public class CouchbaseComplianceTest : RelationalComplianceTestBase
         // Relational UPDATE/INSERT SQL text: the provider saves through KV and sub-document operations.
         typeof(UpdateSqlGeneratorTestBase),
 
-        // Precompiled queries and compiled models (NativeAOT): not implemented yet.
+        // Precompiled queries (NativeAOT): not implemented yet.
         typeof(PrecompiledQueryRelationalTestBase),
         typeof(PrecompiledSqlPregenerationQueryRelationalTestBase),
         typeof(AdHocPrecompiledQueryRelationalTestBase),
-        typeof(CompiledModelTestBase),
-        typeof(CompiledModelRelationalTestBase),
 
         // Needs a RelationalDbContextOptionsBuilder; the provider's options builder is not one (open decision).
-        typeof(LoggingTestBase),
         typeof(LoggingRelationalTestBase<,>),
     };
 }
