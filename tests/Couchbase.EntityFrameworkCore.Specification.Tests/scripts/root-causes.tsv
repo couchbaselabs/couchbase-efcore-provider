@@ -11,7 +11,7 @@ scalar-subquery-not-raw		A scalar subquery is written without SELECT RAW, so (SE
 offset-limit-minus-one		Skip without Take is written as LIMIT -1 OFFSET n, which returns no rows	CBEF-144		offset-limit-minus-one.txt
 unaliased-projection-measured		A scalar projection gets no alias, so the server names it $1 and the reader reads null (measured)	CBEF-144		unaliased-projection.txt
 model-table-splitting	does not support table splitting	The model maps two entity types to one collection (table splitting), which the provider rejects
-model-tpt	uses table-per-type \(TPT\) mapping	The model uses TPT, which the provider rejects
+model-tpt	uses table-per-type \(TPT\) mapping	The model uses TPT, which the provider rejects	CBEF-156
 seed-doc-exists	Insert failed for key .*\n.*DocumentExistsException	Seeding inserts a key that already exists (owned types with explicit keys, among others)
 split-query	SplitQueryResultCoordinator	Split queries are compiled with the single-query coordinator	CBEF-147
 proxies-harness	AddEntityFrameworkProxies	Test harness: the internal service provider lacks EF proxies
