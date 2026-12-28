@@ -27,4 +27,16 @@ public class CompiledModelCouchbaseTest(NonSharedFixture fixture)
         build.References.Add(BuildReference.ByName("Couchbase.NetClient"));
         return build;
     }
+
+    // Features Couchbase or the provider does not have (see NotSupported).
+    // The base class also has a protected BigModel(bool, string) helper, which xUnit1024 flags.
+#pragma warning disable xUnit1024
+    [ConditionalFact(Skip = NotSupported.Tpt)]
+    public override Task BigModel()
+        => base.BigModel();
+#pragma warning restore xUnit1024
+
+    [ConditionalFact(Skip = NotSupported.Tpt)]
+    public override Task No_NativeAOT()
+        => base.No_NativeAOT();
 }

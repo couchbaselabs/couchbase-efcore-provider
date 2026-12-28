@@ -1,6 +1,7 @@
 using Couchbase.EntityFrameworkCore.SpecificationTests.TestUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.TestUtilities;
+using Xunit;
 
 namespace Couchbase.EntityFrameworkCore.SpecificationTests.Tier2;
 
@@ -34,4 +35,9 @@ public class TransactionCouchbaseTest(TransactionCouchbaseTest.TransactionCouchb
             CouchbaseSpecModel.Apply(modelBuilder, context);
         }
     }
+
+    // Features Couchbase or the provider does not have (see NotSupported).
+    [ConditionalTheory(Skip = NotSupported.AmbientTransactions), InlineData(true, AutoTransactionBehavior.WhenNeeded), InlineData(true, AutoTransactionBehavior.Never), InlineData(true, AutoTransactionBehavior.Always), InlineData(false, AutoTransactionBehavior.WhenNeeded), InlineData(false, AutoTransactionBehavior.Never), InlineData(false, AutoTransactionBehavior.Always)]
+    public override Task SaveChanges_uses_enlisted_transaction(bool async, AutoTransactionBehavior autoTransactionBehavior)
+        => base.SaveChanges_uses_enlisted_transaction(async, autoTransactionBehavior);
 }

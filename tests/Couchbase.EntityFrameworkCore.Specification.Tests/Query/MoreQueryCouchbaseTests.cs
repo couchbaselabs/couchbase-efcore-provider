@@ -180,6 +180,11 @@ public class AdHocAdvancedMappingsQueryCouchbaseTest(NonSharedFixture fixture)
     protected override string StoreName => "AdHocAdvancedMappingsQueryTest";
 
     protected override ITestStoreFactory TestStoreFactory => SqlLoggingCouchbaseTestStoreFactory.ForStore(StoreName);
+
+    // Features Couchbase or the provider does not have (see NotSupported).
+    [ConditionalTheory(Skip = NotSupported.Tpt), MemberData(nameof(IsAsyncData))]
+    public override Task Hierarchy_query_with_abstract_type_sibling_TPT(bool async)
+        => base.Hierarchy_query_with_abstract_type_sibling_TPT(async);
 }
 
 public class AdHocManyToManyQueryCouchbaseTest(NonSharedFixture fixture)
