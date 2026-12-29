@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Query;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.EntityFrameworkCore.TestUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -82,6 +83,20 @@ public class ProxyGraphUpdatesWithLazyLoadingCouchbaseTest(ProxyGraphUpdatesWith
 
     protected override bool DoesChangeTracking => false;
 
+    // Same harness as GraphUpdatesCouchbaseTest: the test's changes are not rolled back by a
+    // shared transaction (NoOpTransactionInterceptor), so the store is reseeded after each test.
+    protected override void UseTransaction(DatabaseFacade facade, IDbContextTransaction transaction) { }
+
+    protected override async Task ExecuteWithStrategyInTransactionAsync(
+        Func<DbContext, Task> testOperation,
+        Func<DbContext, Task>? nestedTestOperation1 = null,
+        Func<DbContext, Task>? nestedTestOperation2 = null,
+        Func<DbContext, Task>? nestedTestOperation3 = null)
+    {
+        try { await base.ExecuteWithStrategyInTransactionAsync(testOperation, nestedTestOperation1, nestedTestOperation2, nestedTestOperation3); }
+        finally { await Fixture.ReseedAsync(); }
+    }
+
     public class ProxyGraphUpdatesCouchbaseFixture : ProxyGraphUpdatesFixtureBase
     {
         protected override string StoreName => "ProxyGraphLazyLoadingUpdatesTest";
@@ -90,6 +105,7 @@ public class ProxyGraphUpdatesWithLazyLoadingCouchbaseTest(ProxyGraphUpdatesWith
 
         public override DbContextOptionsBuilder AddOptions(DbContextOptionsBuilder builder)
             => base.AddOptions(builder.UseLazyLoadingProxies())
+                .AddInterceptors(NoOpTransactionInterceptor.Instance)
                 .ConfigureWarnings(w => w.Ignore(RelationalEventId.MultipleCollectionIncludeWarning));
 
         // UseLazyLoadingProxies needs the proxy services in the internal service provider, which
