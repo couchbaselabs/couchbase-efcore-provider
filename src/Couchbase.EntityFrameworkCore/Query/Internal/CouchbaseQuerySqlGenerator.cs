@@ -1466,22 +1466,29 @@ public class CouchbaseQuerySqlGenerator : QuerySqlGenerator
     {
         ArgumentNullException.ThrowIfNull(selectExpression);
 
-        if (selectExpression.Limit != null
-            || selectExpression.Offset != null)
+        // SQL++ takes OFFSET without LIMIT. There is no "no limit" value: LIMIT -1 returns no rows.
+        if (selectExpression.Limit != null)
         {
             Sql.AppendLine()
                 .Append("LIMIT ");
 
-            Visit(
-                selectExpression.Limit
-                ?? new SqlConstantExpression(-1, selectExpression.Offset!.TypeMapping));
+            Visit(selectExpression.Limit);
+        }
 
-            if (selectExpression.Offset != null)
+        if (selectExpression.Offset != null)
+        {
+            if (selectExpression.Limit != null)
             {
-                Sql.Append(" OFFSET ");
-
-                Visit(selectExpression.Offset);
+                Sql.Append(" ");
             }
+            else
+            {
+                Sql.AppendLine();
+            }
+
+            Sql.Append("OFFSET ");
+
+            Visit(selectExpression.Offset);
         }
     }
 

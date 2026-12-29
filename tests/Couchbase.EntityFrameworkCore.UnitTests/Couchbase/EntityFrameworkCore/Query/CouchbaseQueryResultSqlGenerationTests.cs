@@ -44,6 +44,27 @@ public class CouchbaseQueryResultSqlGenerationTests
         Assert.Contains(")[0] > 3", sql);
     }
 
+    [Fact]
+    public void Skip_WithoutTake_WritesOffsetOnly()
+    {
+        using var ctx = CreateContext();
+
+        var sql = ctx.Posts.OrderBy(p => p.PostId).Skip(5).ToQueryString();
+
+        Assert.Contains("OFFSET $p", sql);
+        Assert.DoesNotContain("LIMIT", sql);
+    }
+
+    [Fact]
+    public void Skip_WithTake_WritesLimitThenOffset()
+    {
+        using var ctx = CreateContext();
+
+        var sql = ctx.Posts.OrderBy(p => p.PostId).Skip(5).Take(10).ToQueryString();
+
+        Assert.Contains("LIMIT $p1 OFFSET $p", sql);
+    }
+
     private static BlogContext CreateContext()
     {
         var clusterOptions = new ClusterOptions()
