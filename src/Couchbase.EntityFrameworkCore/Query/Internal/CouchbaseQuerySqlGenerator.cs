@@ -38,6 +38,10 @@ public class CouchbaseQuerySqlGenerator : QuerySqlGenerator
     // contain more than one such ANY(...) expression (e.g. `a.Xs.Any(...) || a.Ys.Any(...)`).
     private string? _ownedAnyAlias;
 
+    // Set by VisitScalarSubquery for the SELECT it is about to render, and cleared by that
+    // SELECT, so a scalar subquery projects its bare value (SELECT RAW) and nested SELECTs do not.
+    private bool _rawProjectionForNextSelect;
+
     public CouchbaseQuerySqlGenerator(QuerySqlGeneratorDependencies dependencies, System.Text.Json.JsonNamingPolicy? fieldNamingPolicy = null) : base(dependencies)
     {
         _fieldNamingPolicy = fieldNamingPolicy;
@@ -402,7 +406,10 @@ public class CouchbaseQuerySqlGenerator : QuerySqlGenerator
                     Sql.Append(")");
                 }
 
-                Sql.Append(" IS NULL");
+                // IS NOT VALUED, not IS NULL: a field that is absent, or comes from a LEFT JOIN
+                // with no match, is MISSING, and IS NULL is false for MISSING. EF Core's null
+                // has to match both.
+                Sql.Append(" IS NOT VALUED");
                 break;
             }
 
@@ -420,7 +427,8 @@ public class CouchbaseQuerySqlGenerator : QuerySqlGenerator
                     Sql.Append(")");
                 }
 
-                Sql.Append(" IS NOT NULL");
+                // IS VALUED, not IS NOT NULL, which is true for MISSING (see above).
+                Sql.Append(" IS VALUED");
                 break;
             }
 
@@ -511,6 +519,9 @@ public class CouchbaseQuerySqlGenerator : QuerySqlGenerator
         /// <inheritdoc />
     protected override Expression VisitSelect(SelectExpression selectExpression)
     {
+        var rawScalarProjection = _rawProjectionForNextSelect;
+        _rawProjectionForNextSelect = false;
+
         IDisposable? subQueryIndent = null;
         if (selectExpression.Alias != null)
         {
@@ -545,7 +556,15 @@ public class CouchbaseQuerySqlGenerator : QuerySqlGenerator
                     && pe.Expression is ColumnExpression col
                     && skippedAliases.Contains(col.TableAlias);
 
-                if (selectExpression.Projection.Count == 1 && selectExpression.Alias != null)
+                if (rawScalarProjection && selectExpression.Projection.Count == 1)
+                {
+                    // A scalar subquery: (SELECT RAW expr ...)[0] is the value itself. Without RAW
+                    // each row is an object ({"$1": value}), which no comparison or projection can
+                    // use. RAW takes no alias.
+                    Sql.Append("RAW ");
+                    Visit(selectExpression.Projection[0].Expression);
+                }
+                else if (selectExpression.Projection.Count == 1 && selectExpression.Alias != null)
                 {
                     // Subquery context (used as a WHERE-clause/comparison building block, never
                     // read back by JSON key directly) -- no alias-correctness concerns, just emit
@@ -594,14 +613,22 @@ public class CouchbaseQuerySqlGenerator : QuerySqlGenerator
                             emitted.Add((projection, uniqueAliases[i]));
                     }
 
-                    if (selectExpression.Projection.Count == 1
-                        && selectExpression.Projection[0].Expression is SqlFunctionExpression { Name: "COUNT" } or ExistsExpression or CouchbaseUnnestValueExpression)
+                    var raw = selectExpression.Projection.Count == 1
+                        && selectExpression.Projection[0].Expression is SqlFunctionExpression { Name: "COUNT" } or ExistsExpression or CouchbaseUnnestValueExpression;
+                    if (raw)
                     {
                         Sql.Append("RAW ");
                     }
 
                     GenerateList(emitted, e =>
                     {
+                        if (raw)
+                        {
+                            // RAW takes no alias; the reader gives a bare value to every slot.
+                            Visit(e.Projection.Expression);
+                            return;
+                        }
+
                         // Append AS when the unique alias differs from what the projection would
                         // emit on its own (keeps non-colliding queries byte-identical), OR when the
                         // projection needs one unconditionally (a META(alias).field column, or the
@@ -743,7 +770,9 @@ public class CouchbaseQuerySqlGenerator : QuerySqlGenerator
         Sql.AppendLine("(");
         using (Sql.Indent())
         {
+            _rawProjectionForNextSelect = true;
             Visit(scalarSubqueryExpression.Subquery);
+            _rawProjectionForNextSelect = false;
         }
 
         Sql.Append(")[0]");
@@ -1445,22 +1474,29 @@ public class CouchbaseQuerySqlGenerator : QuerySqlGenerator
     {
         ArgumentNullException.ThrowIfNull(selectExpression);
 
-        if (selectExpression.Limit != null
-            || selectExpression.Offset != null)
+        // SQL++ takes OFFSET without LIMIT. There is no "no limit" value: LIMIT -1 returns no rows.
+        if (selectExpression.Limit != null)
         {
             Sql.AppendLine()
                 .Append("LIMIT ");
 
-            Visit(
-                selectExpression.Limit
-                ?? new SqlConstantExpression(-1, selectExpression.Offset!.TypeMapping));
+            Visit(selectExpression.Limit);
+        }
 
-            if (selectExpression.Offset != null)
+        if (selectExpression.Offset != null)
+        {
+            if (selectExpression.Limit != null)
             {
-                Sql.Append(" OFFSET ");
-
-                Visit(selectExpression.Offset);
+                Sql.Append(" ");
             }
+            else
+            {
+                Sql.AppendLine();
+            }
+
+            Sql.Append("OFFSET ");
+
+            Visit(selectExpression.Offset);
         }
     }
 
