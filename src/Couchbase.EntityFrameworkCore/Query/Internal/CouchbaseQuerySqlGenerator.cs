@@ -613,14 +613,22 @@ public class CouchbaseQuerySqlGenerator : QuerySqlGenerator
                             emitted.Add((projection, uniqueAliases[i]));
                     }
 
-                    if (selectExpression.Projection.Count == 1
-                        && selectExpression.Projection[0].Expression is SqlFunctionExpression { Name: "COUNT" } or ExistsExpression or CouchbaseUnnestValueExpression)
+                    var raw = selectExpression.Projection.Count == 1
+                        && selectExpression.Projection[0].Expression is SqlFunctionExpression { Name: "COUNT" } or ExistsExpression or CouchbaseUnnestValueExpression;
+                    if (raw)
                     {
                         Sql.Append("RAW ");
                     }
 
                     GenerateList(emitted, e =>
                     {
+                        if (raw)
+                        {
+                            // RAW takes no alias; the reader gives a bare value to every slot.
+                            Visit(e.Projection.Expression);
+                            return;
+                        }
+
                         // Append AS when the unique alias differs from what the projection would
                         // emit on its own (keeps non-colliding queries byte-identical), OR when the
                         // projection needs one unconditionally (a META(alias).field column, or the
