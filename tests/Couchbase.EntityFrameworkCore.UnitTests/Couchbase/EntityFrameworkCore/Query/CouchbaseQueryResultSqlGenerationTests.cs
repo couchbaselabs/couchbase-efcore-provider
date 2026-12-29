@@ -33,6 +33,17 @@ public class CouchbaseQueryResultSqlGenerationTests
         Assert.DoesNotContain("IS NOT NULL", sql);
     }
 
+    [Fact]
+    public void ScalarSubquery_InPredicate_SelectsRawValue()
+    {
+        using var ctx = CreateContext();
+
+        var sql = ctx.Blogs.Where(b => b.Posts.Max(p => p.Rating) > 3).ToQueryString();
+
+        Assert.Contains("SELECT RAW MAX(`b0`.`Rating`)", sql);
+        Assert.Contains(")[0] > 3", sql);
+    }
+
     private static BlogContext CreateContext()
     {
         var clusterOptions = new ClusterOptions()
