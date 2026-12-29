@@ -135,17 +135,18 @@ public class CouchbaseDateTimeFunctionSqlGenerationTests
     }
 
     [Fact]
-    public void NullableDateTime_HasValue_TranslatesToIsNotNull()
+    public void NullableDateTime_HasValue_TranslatesToIsValued()
     {
         // Handled entirely by EF Core's own core RelationalSqlTranslatingExpressionVisitor,
         // before any provider-specific translator ever runs (it rewrites Nullable<T>.HasValue to
-        // IsNotNull(inner)) -- this is a regression guard confirming this provider's existing
-        // NotEqual -> "IS NOT NULL" rendering already handles that correctly, not a new feature.
+        // IsNotNull(inner)) -- this is a regression guard confirming this provider's
+        // NotEqual -> "IS VALUED" rendering handles it (a MISSING field has no value either).
         using var ctx = CreateContext();
         var query = ctx.Posts.Where(p => p.ArchivedAt.HasValue);
 
         var sql = query.ToQueryString();
-        Assert.Contains("IS NOT NULL", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("IS VALUED", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("IS NOT NULL", sql, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

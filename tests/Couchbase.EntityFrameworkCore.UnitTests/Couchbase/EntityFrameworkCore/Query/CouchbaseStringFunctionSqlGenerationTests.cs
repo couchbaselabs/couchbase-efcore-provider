@@ -24,17 +24,17 @@ public class CouchbaseStringFunctionSqlGenerationTests
     }
 
     [Fact]
-    public void IsNullOrEmpty_OnNullableColumn_ChecksIsNullOrEqualToEmptyString()
+    public void IsNullOrEmpty_OnNullableColumn_ChecksIsNotValuedOrEqualToEmptyString()
     {
         // Title must be nullable here: on a non-nullable column EF Core's null-semantics
-        // optimizer provably prunes the IS NULL branch, which would make this test pass for the
+        // optimizer provably prunes the null branch, which would make this test pass for the
         // wrong reason (already observed: on a non-nullable column this collapses to `= ''`).
         using var ctx = CreateContext();
         var query = ctx.Posts.Where(p => string.IsNullOrEmpty(p.NullableTitle));
 
         var sql = query.ToQueryString();
 
-        Assert.Contains("IS NULL", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("IS NOT VALUED", sql, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("''", sql);
     }
 

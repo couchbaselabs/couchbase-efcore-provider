@@ -402,7 +402,10 @@ public class CouchbaseQuerySqlGenerator : QuerySqlGenerator
                     Sql.Append(")");
                 }
 
-                Sql.Append(" IS NULL");
+                // IS NOT VALUED, not IS NULL: a field that is absent, or comes from a LEFT JOIN
+                // with no match, is MISSING, and IS NULL is false for MISSING. EF Core's null
+                // has to match both.
+                Sql.Append(" IS NOT VALUED");
                 break;
             }
 
@@ -420,7 +423,8 @@ public class CouchbaseQuerySqlGenerator : QuerySqlGenerator
                     Sql.Append(")");
                 }
 
-                Sql.Append(" IS NOT NULL");
+                // IS VALUED, not IS NOT NULL, which is true for MISSING (see above).
+                Sql.Append(" IS VALUED");
                 break;
             }
 

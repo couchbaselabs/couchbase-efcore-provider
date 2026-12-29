@@ -1,0 +1,76 @@
+using Couchbase.EntityFrameworkCore.Extensions;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Couchbase.EntityFrameworkCore.UnitTests.Couchbase.EntityFrameworkCore.Query;
+
+/// <summary>
+/// SQL++ that SQL Server-shaped generation gets wrong without an error (CBEF-144): null checks
+/// that miss MISSING, scalar subqueries that return objects, Skip without Take, and projections
+/// without an alias.
+/// </summary>
+public class CouchbaseQueryResultSqlGenerationTests
+{
+    [Fact]
+    public void EqualsNull_IsNotValued_SoMissingFieldsMatch()
+    {
+        using var ctx = CreateContext();
+
+        var sql = ctx.Posts.Where(p => p.Subtitle == null).ToQueryString();
+
+        Assert.Contains("`Subtitle` IS NOT VALUED", sql);
+        Assert.DoesNotContain("IS NULL", sql);
+    }
+
+    [Fact]
+    public void NotEqualsNull_IsValued_SoMissingFieldsDoNotMatch()
+    {
+        using var ctx = CreateContext();
+
+        var sql = ctx.Posts.Where(p => p.Subtitle != null).ToQueryString();
+
+        Assert.Contains("`Subtitle` IS VALUED", sql);
+        Assert.DoesNotContain("IS NOT NULL", sql);
+    }
+
+    private static BlogContext CreateContext()
+    {
+        var clusterOptions = new ClusterOptions()
+            .WithConnectionString("couchbase://localhost")
+            .WithPasswordAuthentication("Administrator", "password");
+
+        var builder = new DbContextOptionsBuilder<BlogContext>();
+        builder.UseCouchbaseProvider(clusterOptions);
+        return new BlogContext(builder.Options);
+    }
+
+    private class Blog
+    {
+        public int BlogId { get; set; }
+        public List<Post> Posts { get; set; } = [];
+    }
+
+    private class Post
+    {
+        public int PostId { get; set; }
+        public int BlogId { get; set; }
+        public int Rating { get; set; }
+        public string? Subtitle { get; set; }
+    }
+
+    private class BlogContext(DbContextOptions<BlogContext> options) : DbContext(options)
+    {
+        public DbSet<Blog> Blogs { get; set; } = null!;
+        public DbSet<Post> Posts { get; set; } = null!;
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<Blog>(b =>
+            {
+                b.ToCouchbaseCollection("bucket", "scope", "blog");
+                b.HasMany(x => x.Posts).WithOne().HasForeignKey(p => p.BlogId);
+            });
+            modelBuilder.Entity<Post>(b => b.ToCouchbaseCollection("bucket", "scope", "post"));
+        }
+    }
+}
