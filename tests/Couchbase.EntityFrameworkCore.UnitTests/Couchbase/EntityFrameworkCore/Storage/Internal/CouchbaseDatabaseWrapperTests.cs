@@ -17,7 +17,7 @@ public class TransactionOperationTests
     {
         // Arrange
         var mockCollection = new Mock<ICouchbaseCollection>();
-        var content = new { Name = "Test" };
+        var content = "{\"Name\":\"Test\"}"u8.ToArray();
 
         // Act
         var operation = new TransactionOperation(
@@ -38,7 +38,7 @@ public class TransactionOperationTests
     {
         // Arrange
         var mockCollection = new Mock<ICouchbaseCollection>();
-        var content = new { Name = "Test" };
+        var content = "{\"Name\":\"Test\"}"u8.ToArray();
 
         // Act
         var operation = new TransactionOperation(

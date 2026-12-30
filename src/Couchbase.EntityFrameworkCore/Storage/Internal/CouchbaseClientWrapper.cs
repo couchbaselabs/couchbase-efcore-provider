@@ -69,7 +69,10 @@ public class CouchbaseClientWrapper : ICouchbaseClientWrapper
         try
         {
             var collection = await GetCollection(keyspace, cancellationToken).ConfigureAwait(false);
-            return await collection.InsertAsync(id, entity, new InsertOptions().CancellationToken(cancellationToken)).ConfigureAwait(false);
+            return await collection.InsertAsync(
+                id,
+                CouchbaseDocumentContent.Encode(entity!),
+                new InsertOptions().Transcoder(CouchbaseDocumentContent.Transcoder).CancellationToken(cancellationToken)).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -98,10 +101,15 @@ public class CouchbaseClientWrapper : ICouchbaseClientWrapper
             if (cas.HasValue)
             {
                 return await collection.ReplaceAsync(
-                    id, entity, new ReplaceOptions().Cas(cas.Value).CancellationToken(cancellationToken)).ConfigureAwait(false);
+                    id,
+                    CouchbaseDocumentContent.Encode(entity!),
+                    new ReplaceOptions().Cas(cas.Value).Transcoder(CouchbaseDocumentContent.Transcoder).CancellationToken(cancellationToken)).ConfigureAwait(false);
             }
 
-            return await collection.UpsertAsync(id, entity, new UpsertOptions().CancellationToken(cancellationToken)).ConfigureAwait(false);
+            return await collection.UpsertAsync(
+                id,
+                CouchbaseDocumentContent.Encode(entity!),
+                new UpsertOptions().Transcoder(CouchbaseDocumentContent.Transcoder).CancellationToken(cancellationToken)).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

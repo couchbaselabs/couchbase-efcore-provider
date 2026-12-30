@@ -64,13 +64,16 @@ public class CouchbaseDbTransaction : DbTransaction
     /// </summary>
     public int CommittedCount => _committedCount;
 
+    private static TransactionInsertOptionsBuilder InsertOptions()
+        => TransactionInsertOptionsBuilder.Create().Transcoder(CouchbaseDocumentContent.Transcoder);
+
     /// <summary>
     /// Enqueue an insert operation to be executed when the transaction commits.
     /// </summary>
     public void EnqueueInsert(ICouchbaseCollection collection, string id, object content)
     {
         ThrowIfCompleted();
-        _pendingOperations.Add(new TransactionOperation(TransactionOperationType.Insert, collection, id, content));
+        _pendingOperations.Add(new TransactionOperation(TransactionOperationType.Insert, collection, id, CouchbaseDocumentContent.Encode(content)));
     }
 
     /// <summary>
@@ -79,7 +82,7 @@ public class CouchbaseDbTransaction : DbTransaction
     public void EnqueueUpsert(ICouchbaseCollection collection, string id, object content)
     {
         ThrowIfCompleted();
-        _pendingOperations.Add(new TransactionOperation(TransactionOperationType.Upsert, collection, id, content));
+        _pendingOperations.Add(new TransactionOperation(TransactionOperationType.Upsert, collection, id, CouchbaseDocumentContent.Encode(content)));
     }
 
     /// <summary>
@@ -176,18 +179,18 @@ public class CouchbaseDbTransaction : DbTransaction
                     switch (op.OperationType)
                     {
                         case TransactionOperationType.Insert:
-                            await ctx.InsertAsync(op.Collection, op.Id, op.Content!).ConfigureAwait(false);
+                            await ctx.InsertAsync(op.Collection, op.Id, op.Content!, InsertOptions()).ConfigureAwait(false);
                             break;
 
                         case TransactionOperationType.Upsert:
                             var existingDoc = await ctx.GetOptionalAsync(op.Collection, op.Id).ConfigureAwait(false);
                             if (existingDoc != null)
                             {
-                                await ctx.ReplaceAsync(existingDoc, op.Content!).ConfigureAwait(false);
+                                await ctx.ReplaceAsync(existingDoc, op.Content!, TransactionReplaceOptionsBuilder.Create().Transcoder(CouchbaseDocumentContent.Transcoder)).ConfigureAwait(false);
                             }
                             else
                             {
-                                await ctx.InsertAsync(op.Collection, op.Id, op.Content!).ConfigureAwait(false);
+                                await ctx.InsertAsync(op.Collection, op.Id, op.Content!, InsertOptions()).ConfigureAwait(false);
                             }
                             break;
 
@@ -298,9 +301,11 @@ internal readonly struct TransactionOperation
     public TransactionOperationType OperationType { get; }
     public ICouchbaseCollection Collection { get; }
     public string Id { get; }
-    public object? Content { get; }
+    // The document as UTF-8 JSON (see CouchbaseDocumentContent), encoded once when the operation
+    // is queued, so a retried transaction attempt sends the same bytes.
+    public byte[]? Content { get; }
 
-    public TransactionOperation(TransactionOperationType operationType, ICouchbaseCollection collection, string id, object? content)
+    public TransactionOperation(TransactionOperationType operationType, ICouchbaseCollection collection, string id, byte[]? content)
     {
         OperationType = operationType;
         Collection = collection;
