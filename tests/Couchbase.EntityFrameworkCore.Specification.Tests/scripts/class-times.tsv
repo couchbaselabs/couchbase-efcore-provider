@@ -86,7 +86,7 @@ JsonQueryCouchbaseTest	61
 JsonTypesCouchbaseTest	14
 JsonUpdateCouchbaseTest	61
 KeysWithConvertersCouchbaseTest	718
-LazyLoadProxyCouchbaseTest	233
+LazyLoadProxyCouchbaseTest	180
 LoadCouchbaseTest	275
 LogicalTranslationsCouchbaseTest	10
 LongTypeCouchbaseTest	32
@@ -160,7 +160,7 @@ OwnedNavigationsStructuralEqualityCouchbaseTest	11
 OwnedQueryCouchbaseTest	63
 PrimitiveCollectionsQueryCouchbaseTest	17
 PropertyValuesCouchbaseTest	113
-ProxyGraphUpdatesWithLazyLoadingCouchbaseTest	10
+ProxyGraphUpdatesWithLazyLoadingCouchbaseTest	465
 QueryExpressionInterceptionCouchbaseTest	23
 QueryFilterFuncletizationCouchbaseTest	184
 QueryNoClientEvalCouchbaseTest	15
