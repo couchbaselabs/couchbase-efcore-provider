@@ -11,7 +11,6 @@ scalar-subquery-not-raw		A scalar subquery is written without SELECT RAW, so (SE
 offset-limit-minus-one		Skip without Take is written as LIMIT -1 OFFSET n, which returns no rows	CBEF-144		offset-limit-minus-one.txt
 unaliased-projection-measured		A scalar projection gets no alias, so the server names it $1 and the reader reads null (measured)	CBEF-144		unaliased-projection.txt
 model-table-splitting	does not support table splitting	The model maps two entity types to one collection (table splitting), which the provider rejects
-model-tpt	uses table-per-type \(TPT\) mapping	The model uses TPT, which the provider rejects	CBEF-156
 seed-doc-exists	Insert failed for key .*\n.*DocumentExistsException	Seeding inserts a key that already exists (owned types with explicit keys, among others)
 split-query	SplitQueryResultCoordinator	Split queries are compiled with the single-query coordinator	CBEF-147
 proxies-harness	AddEntityFrameworkProxies	Test harness: the internal service provider lacks EF proxies
@@ -24,11 +23,9 @@ harness-relational-store	CouchbaseTestStore' to type	Test harness: the fixture c
 harness-no-provider	No database provider has been configured	Test harness: the fixture's contexts are created without the provider	CBEF-155
 harness-udf-missing	Invalid function \w+ \(resolving to|Function '[^']*' not found	Test harness: the database functions the UDF fixtures expect are not created	CBEF-155
 multi-collection-warning	MultipleCollectionIncludeWarning	MultipleCollectionIncludeWarning is thrown; the provider options cannot set the query splitting behaviour	CBEF-142
-ambient-transaction	An ambient transaction has been detected	Ambient (System.Transactions) transactions are not supported	CBEF-156
-transaction-connection	transaction is not associated with the current connection	A transaction from another connection is rejected (UseTransaction with an external DbTransaction)	CBEF-156
-unsupported-clr-type	could not be mapped because the database provider does not support this type	The model uses a CLR type the provider has no mapping for (spatial types, among others)	CBEF-156
+unsupported-clr-type	could not be mapped because the database provider does not support this type	The model uses a CLR type the provider has no mapping for: collections of byte[] (or of values converted to byte[]), and primitive collections of a type such as ObservableCollection<T> (spatial types are skipped: NotSupported.SpatialTypes)
 bare-keyspace	Invalid keyspace format	A bare collection name reaches the query or save path (the model was built without a full keyspace)
-owned-generated-key	is the generated property '[^']*' without the owner	An owned type keyed by its own generated property, without the owner's key, is rejected on save (#196)	CBEF-156
+owned-generated-key	is the generated property '[^']*' without the owner	An owned type keyed by its own generated property, without the owner's key, is rejected on save (#196)	CBEF-136
 values-constructor	syntax error .*at: VALUES	A VALUES row constructor is emitted (inline collections), which SQL++ does not support	CBEF-154
 bitwise-operator	syntax error .*at: [&|^~]	A bitwise operator (&, |) is emitted; SQL++ uses BITAND()/BITOR()	CBEF-154
 typed-literal	syntax error .*(DATE|TIME|TIMESTAMP|DATETIME|DATETIMEOFFSET) ', at: '	Typed date/time literals (DATE '...', TIMESTAMP '...') are emitted, which SQL++ does not support	CBEF-154
@@ -38,7 +35,6 @@ owned-subquery-sql	syntax error .*at: WHERE	Invalid SQL++ around WHERE in a subq
 ambiguous-alias	Ambiguous reference to field	The generated SQL++ reuses an alias (owned collection queries)	CBEF-154
 groupby-non-key	must depend only on group keys or aggregates	GROUP BY: the generated SQL++ uses an expression that is not a group key or an aggregate	CBEF-154
 correlated-index	Correlated subquery's keyspace .* without appropriate secondary index	A correlated subquery over more than 1,000 documents needs a secondary index	CBEF-155
-sargable-correlated	Sargable index not sarged	The planner rejects a correlated subquery in a predicate (Sargable index not sarged)	CBEF-156
 minmax-type-mapping	'ARRAY_M(IN|AX)\(.*does not have a type mapping	Math.Min/Max are translated to ARRAY_MIN/ARRAY_MAX without a type mapping	CBEF-154
 untranslated-linq	could not be translated	A LINQ operator or method has no SQL++ translation (several methods; split before ticketing)
 unaliased-projection	Nullable object must have a value	A scalar projection gets no alias, so the server names it $1 and the reader, looking for the empty alias, reads null	CBEF-144	CouchbaseQueryEnumerable
@@ -51,9 +47,6 @@ property-save-behavior		The save path ignores PropertySaveBehavior (BeforeSave/A
 bulk-rows-affected	Values differ	ExecuteUpdate/ExecuteDelete report 0 rows affected (needs diagnosis: no match, or metrics not read)	CBEF-150	BulkUpdatesAsserter
 concurrency-detector	No exception was thrown	The provider does not use EF Core's concurrency detector, so concurrent use of a context is not detected	CBEF-153	ConcurrencyDetectorEnabledTestBase
 json-column-type	specified for JSON column .* is not supported by the current provider	ToJson containers have no JSON store type mapping (same area as default-mappings)	CBEF-146
-no-store-constraints		Couchbase has no foreign keys or unique constraints: store-side cascade delete, set-null and uniqueness checks do not happen	CBEF-156	GraphUpdatesTestBase.*(_in_store|_are_one_to_one)
-query-bypasses-commands		Queries do not go through EF Core's command pipeline, so command interceptors and command logging never see them	CBEF-156	CommandInterceptionTestBase
-save-sends-no-commands		Saves are KV operations, not SQL commands; the test counts the commands a save sends	CBEF-156	StoreValueGenerationTestBase
 savechanges-result		SaveChanges interception: the result passed to or returned from the interceptor differs (needs diagnosis)		SaveChangesInterceptionTestBase
 rollback-leak	Updated\"	A previous test's update survives: the change the test made in a transaction was not rolled back (needs diagnosis)		FieldMappingTestBase
 raw-sql-star	Actual:\s+null	FromSql/SqlQuery: a raw SELECT * in SQL++ nests each row under the keyspace alias, so the columns read as null	CBEF-152	NorthwindQueryFixtureBase|AssertUnmappedCustomers

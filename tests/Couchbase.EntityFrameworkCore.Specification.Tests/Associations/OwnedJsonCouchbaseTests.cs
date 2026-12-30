@@ -165,6 +165,111 @@ public class JsonTypesCouchbaseTest(NonSharedFixture fixture)
     protected override string StoreName => "JsonTypesTest";
 
     protected override ITestStoreFactory TestStoreFactory => SqlLoggingCouchbaseTestStoreFactory.ForStore(StoreName);
+
+    // Features Couchbase or the provider does not have (see NotSupported).
+    [ConditionalFact(Skip = NotSupported.SpatialTypes)]
+    public override Task Can_read_write_line_string()
+        => base.Can_read_write_line_string();
+
+    [ConditionalFact(Skip = NotSupported.SpatialTypes)]
+    public override Task Can_read_write_line_string_as_GeoJson()
+        => base.Can_read_write_line_string_as_GeoJson();
+
+    [ConditionalFact(Skip = NotSupported.SpatialTypes)]
+    public override Task Can_read_write_multi_line_string()
+        => base.Can_read_write_multi_line_string();
+
+    [ConditionalFact(Skip = NotSupported.SpatialTypes)]
+    public override Task Can_read_write_multi_line_string_as_GeoJson()
+        => base.Can_read_write_multi_line_string_as_GeoJson();
+
+    [ConditionalFact(Skip = NotSupported.SpatialTypes)]
+    public override Task Can_read_write_nullable_line_string()
+        => base.Can_read_write_nullable_line_string();
+
+    [ConditionalFact(Skip = NotSupported.SpatialTypes)]
+    public override Task Can_read_write_nullable_line_string_as_GeoJson()
+        => base.Can_read_write_nullable_line_string_as_GeoJson();
+
+    [ConditionalFact(Skip = NotSupported.SpatialTypes)]
+    public override Task Can_read_write_nullable_multi_line_string()
+        => base.Can_read_write_nullable_multi_line_string();
+
+    [ConditionalFact(Skip = NotSupported.SpatialTypes)]
+    public override Task Can_read_write_nullable_multi_line_string_as_GeoJson()
+        => base.Can_read_write_nullable_multi_line_string_as_GeoJson();
+
+    [ConditionalFact(Skip = NotSupported.SpatialTypes)]
+    public override Task Can_read_write_nullable_point()
+        => base.Can_read_write_nullable_point();
+
+    [ConditionalFact(Skip = NotSupported.SpatialTypes)]
+    public override Task Can_read_write_nullable_point_as_GeoJson()
+        => base.Can_read_write_nullable_point_as_GeoJson();
+
+    [ConditionalFact(Skip = NotSupported.SpatialTypes)]
+    public override Task Can_read_write_nullable_polygon()
+        => base.Can_read_write_nullable_polygon();
+
+    [ConditionalFact(Skip = NotSupported.SpatialTypes)]
+    public override Task Can_read_write_nullable_polygon_as_GeoJson()
+        => base.Can_read_write_nullable_polygon_as_GeoJson();
+
+    [ConditionalFact(Skip = NotSupported.SpatialTypes)]
+    public override Task Can_read_write_point()
+        => base.Can_read_write_point();
+
+    [ConditionalFact(Skip = NotSupported.SpatialTypes)]
+    public override Task Can_read_write_point_as_GeoJson()
+        => base.Can_read_write_point_as_GeoJson();
+
+    [ConditionalFact(Skip = NotSupported.SpatialTypes)]
+    public override Task Can_read_write_point_with_M()
+        => base.Can_read_write_point_with_M();
+
+    [ConditionalFact(Skip = NotSupported.SpatialTypes)]
+    public override Task Can_read_write_point_with_M_as_GeoJson()
+        => base.Can_read_write_point_with_M_as_GeoJson();
+
+    [ConditionalFact(Skip = NotSupported.SpatialTypes)]
+    public override Task Can_read_write_point_with_Z()
+        => base.Can_read_write_point_with_Z();
+
+    [ConditionalFact(Skip = NotSupported.SpatialTypes)]
+    public override Task Can_read_write_point_with_Z_and_M()
+        => base.Can_read_write_point_with_Z_and_M();
+
+    [ConditionalFact(Skip = NotSupported.SpatialTypes)]
+    public override Task Can_read_write_point_with_Z_and_M_as_GeoJson()
+        => base.Can_read_write_point_with_Z_and_M_as_GeoJson();
+
+    [ConditionalFact(Skip = NotSupported.SpatialTypes)]
+    public override Task Can_read_write_point_with_Z_as_GeoJson()
+        => base.Can_read_write_point_with_Z_as_GeoJson();
+
+    [ConditionalFact(Skip = NotSupported.SpatialTypes)]
+    public override Task Can_read_write_polygon()
+        => base.Can_read_write_polygon();
+
+    [ConditionalFact(Skip = NotSupported.SpatialTypes)]
+    public override Task Can_read_write_polygon_as_GeoJson()
+        => base.Can_read_write_polygon_as_GeoJson();
+
+    [ConditionalFact(Skip = NotSupported.SpatialTypes)]
+    public override Task Can_read_write_polygon_typed_as_geometry()
+        => base.Can_read_write_polygon_typed_as_geometry();
+
+    [ConditionalFact(Skip = NotSupported.SpatialTypes)]
+    public override Task Can_read_write_polygon_typed_as_geometry_as_GeoJson()
+        => base.Can_read_write_polygon_typed_as_geometry_as_GeoJson();
+
+    [ConditionalFact(Skip = NotSupported.SpatialTypes)]
+    public override Task Can_read_write_polygon_typed_as_nullable_geometry()
+        => base.Can_read_write_polygon_typed_as_nullable_geometry();
+
+    [ConditionalFact(Skip = NotSupported.SpatialTypes)]
+    public override Task Can_read_write_polygon_typed_as_nullable_geometry_as_GeoJson()
+        => base.Can_read_write_polygon_typed_as_nullable_geometry_as_GeoJson();
 }
 
 public class OwnedEntityQueryCouchbaseTest(NonSharedFixture fixture)
