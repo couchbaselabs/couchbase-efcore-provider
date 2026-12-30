@@ -1,6 +1,7 @@
 using System.Collections;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.EntityFrameworkCore.Storage.Json;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace Couchbase.EntityFrameworkCore.Storage.Internal;
@@ -30,7 +31,10 @@ public class CouchbaseByteArrayTypeMapping : RelationalTypeMapping
                 new ValueComparer<byte[]>(
                     (a, b) => StructuralComparisons.StructuralEqualityComparer.Equals(a, b),
                     v => StructuralComparisons.StructuralEqualityComparer.GetHashCode(v),
-                    v => v.ToArray())),
+                    v => v.ToArray()),
+                // Inside a JSON container (an owned or complex type) the bytes are the same base64
+                // string, which EF Core's own reader/writer reads and writes.
+                jsonValueReaderWriter: JsonByteArrayReaderWriter.Instance),
             "STRING"))
     {
     }
