@@ -43,6 +43,57 @@ public class CouchbaseQuerySqlGenerator : QuerySqlGenerator
         return base.VisitCrossJoin(crossJoinExpression);
     }
 
+    /// <summary>
+    /// A join to a JSON collection of the same document (EF's CROSS APPLY, as in
+    /// <c>SelectMany</c>) is an UNNEST in SQL++.
+    /// </summary>
+    protected override Expression VisitCrossApply(CrossApplyExpression crossApplyExpression)
+    {
+        switch (crossApplyExpression.Table)
+        {
+            case CouchbaseJsonArrayExpression jsonArray:
+                Sql.Append("UNNEST ");
+                GenerateJsonArray(jsonArray);
+                return crossApplyExpression;
+
+            // A query over the collection (filtered, ordered or paged): UNNEST the subquery's
+            // result, which is computed per document.
+            case SelectExpression { Tables: [CouchbaseJsonArrayExpression] } subquery:
+                Sql.Append("UNNEST ");
+                Visit(subquery);
+                return crossApplyExpression;
+
+            default:
+                return base.VisitCrossApply(crossApplyExpression);
+        }
+    }
+
+    /// <summary>
+    /// A left join to a JSON collection of the same document (EF's OUTER APPLY, as when a query
+    /// projects the collection) is a LEFT UNNEST in SQL++, which keeps a document whose collection
+    /// is empty or missing.
+    /// </summary>
+    protected override Expression VisitOuterApply(OuterApplyExpression outerApplyExpression)
+    {
+        switch (outerApplyExpression.Table)
+        {
+            case CouchbaseJsonArrayExpression jsonArray:
+                Sql.Append("LEFT UNNEST ");
+                GenerateJsonArray(jsonArray);
+                return outerApplyExpression;
+
+            // A query over the collection (filtered, ordered or paged): UNNEST the subquery's
+            // result, which is computed per document.
+            case SelectExpression { Tables: [CouchbaseJsonArrayExpression] } subquery:
+                Sql.Append("LEFT UNNEST ");
+                Visit(subquery);
+                return outerApplyExpression;
+
+            default:
+                return base.VisitOuterApply(outerApplyExpression);
+        }
+    }
+
     /// <inheritdoc />
     protected override Expression VisitSqlUnary(SqlUnaryExpression sqlUnaryExpression)
     {
@@ -533,6 +584,7 @@ public class CouchbaseQuerySqlGenerator : QuerySqlGenerator
         => node switch
         {
             CouchbaseUnnestExpression unnestExpression => GenerateUnnest(unnestExpression),
+            CouchbaseJsonArrayExpression jsonArrayExpression => GenerateJsonArray(jsonArrayExpression),
             CouchbaseUnnestValueExpression valueExpression => GenerateUnnestValue(valueExpression),
             CouchbaseArrayIndexExpression arrayIndexExpression => GenerateArrayIndex(arrayIndexExpression),
             CouchbaseArrayConstantExpression arrayConstantExpression => GenerateArrayConstant(arrayConstantExpression),
@@ -639,8 +691,14 @@ public class CouchbaseQuerySqlGenerator : QuerySqlGenerator
     protected override Expression VisitJsonScalar(JsonScalarExpression jsonScalarExpression)
     {
         Visit(jsonScalarExpression.Json);
+        GenerateJsonPath(jsonScalarExpression.Path);
+        return jsonScalarExpression;
+    }
 
-        foreach (var segment in jsonScalarExpression.Path)
+    // A path into a JSON value as SQL++ member and subscript access: .`Address`.`Lines`[0].
+    private void GenerateJsonPath(IReadOnlyList<PathSegment> path)
+    {
+        foreach (var segment in path)
         {
             if (segment.PropertyName is { } propertyName)
             {
@@ -653,8 +711,33 @@ public class CouchbaseQuerySqlGenerator : QuerySqlGenerator
                 Sql.Append("]");
             }
         }
+    }
 
-        return jsonScalarExpression;
+    /// <summary>
+    /// Renders a JSON collection as one row per element, each the element with its position added
+    /// when the query reads it (see <see cref="CouchbaseJsonArrayExpression"/>).
+    /// </summary>
+    private Expression GenerateJsonArray(CouchbaseJsonArrayExpression jsonArrayExpression)
+    {
+        var helper = Dependencies.SqlGenerationHelper;
+
+        // Nothing reads the positions (EF drops the ordering inside COUNT, EXISTS and the like), so
+        // the array itself is the rowset: FROM `b`.`ContactMethods` AS `c`.
+        if (!_jsonArraysNeedingOrdinals.Contains(jsonArrayExpression.Alias!))
+        {
+            Visit(jsonArrayExpression.JsonExpression);
+            GenerateJsonPath(jsonArrayExpression.Path);
+            Sql.Append(" AS ").Append(helper.DelimitIdentifier(jsonArrayExpression.Alias!));
+            return jsonArrayExpression;
+        }
+
+        Sql.Append("ARRAY OBJECT_ADD(__v, \"")
+            .Append(CouchbaseJsonArrayExpression.OrdinalColumnName)
+            .Append("\", __i) FOR __i:__v IN ");
+        Visit(jsonArrayExpression.JsonExpression);
+        GenerateJsonPath(jsonArrayExpression.Path);
+        Sql.Append(" END AS ").Append(helper.DelimitIdentifier(jsonArrayExpression.Alias!));
+        return jsonArrayExpression;
     }
 
     protected override Expression VisitTable(TableExpression tableExpression)
@@ -835,8 +918,72 @@ public class CouchbaseQuerySqlGenerator : QuerySqlGenerator
 
     public override IRelationalCommand GetCommand(Expression queryExpression)
     {
-        var command = base.GetCommand(queryExpression);
-        return command;
+        _jsonArraysNeedingOrdinals = OrdinalReferenceCollector.Collect(queryExpression);
+        return base.GetCommand(queryExpression);
+    }
+
+    // The aliases of the JSON collections whose element positions the query reads (to keep the
+    // array's order, or to index it); see GenerateJsonArray.
+    private HashSet<string> _jsonArraysNeedingOrdinals = [];
+
+    private sealed class OrdinalReferenceCollector : ExpressionVisitor
+    {
+        private readonly HashSet<string> _aliases = [];
+
+        public static HashSet<string> Collect(Expression expression)
+        {
+            var collector = new OrdinalReferenceCollector();
+            collector.Visit(expression);
+            return collector._aliases;
+        }
+
+        protected override Expression VisitExtension(Expression node)
+        {
+            if (node is ColumnExpression { Name: CouchbaseJsonArrayExpression.OrdinalColumnName } column)
+            {
+                _aliases.Add(column.TableAlias);
+                return node;
+            }
+
+            switch (node)
+            {
+                // Only the parts the generator renders: a select's identifier columns (which EF
+                // keeps for its own bookkeeping) are not in the SQL.
+                case SelectExpression select:
+                    foreach (var projection in select.Projection)
+                    {
+                        Visit(projection.Expression);
+                    }
+
+                    foreach (var table in select.Tables)
+                    {
+                        Visit(table);
+                    }
+
+                    Visit(select.Predicate);
+                    foreach (var groupBy in select.GroupBy)
+                    {
+                        Visit(groupBy);
+                    }
+
+                    Visit(select.Having);
+                    foreach (var ordering in select.Orderings)
+                    {
+                        Visit(ordering.Expression);
+                    }
+
+                    Visit(select.Offset);
+                    Visit(select.Limit);
+                    return node;
+
+                // Shaped queries hold their SQL in QueryExpression, which the default traversal skips.
+                case ShapedQueryExpression shaped:
+                    return Visit(shaped.QueryExpression);
+
+                default:
+                    return base.VisitExtension(node);
+            }
+        }
     }
 
     protected override string GetOperator(SqlBinaryExpression binaryExpression)
@@ -1053,6 +1200,8 @@ public class CouchbaseQuerySqlGenerator : QuerySqlGenerator
 
             using (Sql.Indent())
             {
+                // x IN (SELECT ...) compares x with each row, so each row must be the bare value.
+                _rawProjectionForNextSelect = true;
                 Visit(inExpression.Subquery);
             }
 

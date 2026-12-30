@@ -71,7 +71,7 @@ public class CouchbaseDbDataReader<T> : DbDataReader
     // Per-row value cache for the column-names (EF Core) path.
     // Allocated at construction from _columnNames.Length; cleared and repopulated by
     // BuildCurrentValues on each ReadAsync so that GetValue(ordinal) is an O(1) array
-    // read rather than an O(m) TryGetPropertyCI scan per call.
+    // read rather than an O(m) scan of the row per call.
     // A null entry means the JSON row had no matching property → DBNull.Value.
     // Null slots in _columnNames are never written here; they fall through to positional scan.
     private readonly JsonElement?[]? _currentValues;
@@ -302,7 +302,7 @@ public class CouchbaseDbDataReader<T> : DbDataReader
     /// Clears and repopulates <see cref="_currentValues"/> from <see cref="_currentRow"/> in a
     /// single O(m) pass over the row's JSON properties.  Called by <see cref="ReadAsync"/> after
     /// every row advance so that <see cref="GetValue"/> can serve subsequent calls as O(1) array
-    /// reads rather than O(m) <c>TryGetPropertyCI</c> scans.
+    /// reads rather than O(m) scans of the row.
     /// </summary>
     /// <remarks>
     /// Only active on the column-names path (<see cref="_currentValues"/> non-null).
