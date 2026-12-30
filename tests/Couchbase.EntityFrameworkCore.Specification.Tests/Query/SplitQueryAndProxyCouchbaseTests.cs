@@ -68,6 +68,14 @@ public class LazyLoadProxyCouchbaseTest(LazyLoadProxyCouchbaseTest.LoadCouchbase
 
         protected override void OnModelCreating(ModelBuilder modelBuilder, DbContext context)
         {
+            // EF's fixture keys the owned addresses by a shadow "Id" (HasKey("Id")), which relies on
+            // owned collections mapped to tables. The provider stores them as JSON, so create the
+            // property for HasKey("Id") to find; CouchbaseSpecModel then drops that key.
+            modelBuilder.Entity<NonVirtualOneToManyOwner>().OwnsMany(o => o.Addresses, a => a.Property<int>("Id"));
+            modelBuilder.Entity<VirtualOneToManyOwner>().OwnsMany(o => o.Addresses, a => a.Property<int>("Id"));
+            modelBuilder.Entity<ExplicitLazyLoadNonVirtualOneToManyOwner>().OwnsMany(o => o.Addresses, a => a.Property<int>("Id"));
+            modelBuilder.Entity<ExplicitLazyLoadVirtualOneToManyOwner>().OwnsMany(o => o.Addresses, a => a.Property<int>("Id"));
+
             base.OnModelCreating(modelBuilder, context);
             CouchbaseSpecModel.Apply(modelBuilder, context);
         }

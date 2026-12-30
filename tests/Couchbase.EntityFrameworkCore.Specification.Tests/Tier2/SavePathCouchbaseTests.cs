@@ -48,6 +48,12 @@ public class GraphUpdatesCouchbaseTest(GraphUpdatesCouchbaseTest.GraphUpdatesCou
 
         protected override void OnModelCreating(ModelBuilder modelBuilder, DbContext context)
         {
+            // EF's model keys this owned collection by a shadow "Id" that EF creates only for owned
+            // collections mapped to tables. The provider stores it as JSON, so create the property
+            // for EF's HasKey("Id") to find; CouchbaseSpecModel then drops that key.
+            modelBuilder.Entity<OwnerWithNonCompositeOwnedCollection>()
+                .OwnsMany(e => e.Owned, owned => owned.Property<int>("Id"));
+
             base.OnModelCreating(modelBuilder, context);
             CouchbaseSpecModel.Apply(modelBuilder, context);
         }

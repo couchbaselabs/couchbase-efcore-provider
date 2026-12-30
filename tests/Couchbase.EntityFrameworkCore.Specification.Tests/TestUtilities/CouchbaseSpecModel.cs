@@ -12,8 +12,33 @@ public static class CouchbaseSpecModel
     public static string CollectionName(string name)
         => System.Text.RegularExpressions.Regex.Replace(name, "[^A-Za-z0-9_%-]", "_");
 
+    /// <summary>
+    /// The provider stores every owned collection as a JSON array (CBEF-136), whose elements EF Core
+    /// keys by position, and EF Core rejects a key configured on them. EF's fixtures were written for
+    /// owned collections mapped to tables, and some configure such keys; dropping that configuration
+    /// lets the rest of each suite run on the model, while the tests that depend on those keys are
+    /// skipped as not supported.
+    /// </summary>
+    public static void DropJsonCollectionKeys(IMutableModel model)
+    {
+        foreach (var entityType in model.GetEntityTypes()
+                     .Where(e => e.IsMappedToJson() && e.FindOwnership()?.IsUnique == false)
+                     .ToList())
+        {
+            if (((IConventionEntityType)entityType).GetPrimaryKeyConfigurationSource() is ConfigurationSource.Explicit
+                    or ConfigurationSource.DataAnnotation
+                && entityType.FindPrimaryKey() is { } key)
+            {
+                // EF Core's key discovery then gives the element its positional key again.
+                entityType.RemoveKey(key);
+            }
+        }
+    }
+
     public static void Apply(ModelBuilder modelBuilder, DbContext context, bool mapRowVersionsToCas = false)
     {
+        DropJsonCollectionKeys(modelBuilder.Model);
+
         foreach (var entityType in modelBuilder.Model.GetEntityTypes())
         {
             // Couchbase collection names allow only A-Z, a-z, 0-9, _, - and %; EF derives names from
