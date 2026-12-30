@@ -37,6 +37,45 @@ public class CouchbaseTestStore : TestStore
         {
             await seed(context);
         }
+
+        await DeleteOptimizerStatisticsAsync();
+    }
+
+    // Test-harness only: works around a query service bug (seen on 8.0.1 and 8.0.3). Setup runs
+    // queries on the collections before the seed (for example, while it waits for the indexes),
+    // and those queries give the cost-based optimizer statistics that say each collection is
+    // empty. The statistics stay after the seed. With them, the optimizer can select a plan for a
+    // LEFT JOIN followed by an INNER JOIN that drops the WHERE predicate, and the query returns
+    // rows that the predicate excludes (TPCGearsOfWarQueryCouchbaseTest.Conditional_Navigation_*).
+    // Each query node keeps its own copy, so the test failed only when the query went to an
+    // affected node. Deleting the statistics after the seed makes every node plan without them.
+    // Remove this when the server fix ships.
+    private async Task DeleteOptimizerStatisticsAsync()
+    {
+        var cluster = await Cluster.ConnectAsync(
+            CouchbaseTestEnvironment.ConnectionString,
+            CouchbaseTestEnvironment.Username,
+            CouchbaseTestEnvironment.Password);
+        try
+        {
+            var bucket = await cluster.BucketAsync(CouchbaseTestEnvironment.Bucket);
+            var scopeSpec = (await bucket.Collections.GetAllScopesAsync()).FirstOrDefault(s => s.Name == Name);
+            if (scopeSpec == null) return;
+            foreach (var collection in scopeSpec.Collections)
+            {
+                // Read the result to the end: QueryAsync returns when the response starts, not
+                // when the statement completes.
+                var result = await cluster.QueryAsync<object>(
+                    $"UPDATE STATISTICS FOR `{CouchbaseTestEnvironment.Bucket}`.`{Name}`.`{collection.Name}` DELETE ALL");
+                await foreach (var _ in result.Rows)
+                {
+                }
+            }
+        }
+        finally
+        {
+            await cluster.DisposeAsync();
+        }
     }
 
     /// <summary>
