@@ -1282,6 +1282,32 @@ public class CouchbaseQuerySqlGenerator : QuerySqlGenerator
         return arrayConstantExpression;
     }
 
+    /// <summary>
+    /// A value inside a complex type (or an owned type mapped to JSON). Its container is a field of
+    /// the document, so the path is plain SQL++ member access: <c>`d`.`ShippingAddress`.`ZipCode`</c>,
+    /// <c>`d`.`Reviews`[0]</c>.
+    /// </summary>
+    protected override Expression VisitJsonScalar(JsonScalarExpression jsonScalarExpression)
+    {
+        Visit(jsonScalarExpression.Json);
+
+        foreach (var segment in jsonScalarExpression.Path)
+        {
+            if (segment.PropertyName is { } propertyName)
+            {
+                Sql.Append(".").Append(Dependencies.SqlGenerationHelper.DelimitIdentifier(propertyName));
+            }
+            else if (segment.ArrayIndex is { } arrayIndex)
+            {
+                Sql.Append("[");
+                Visit(arrayIndex);
+                Sql.Append("]");
+            }
+        }
+
+        return jsonScalarExpression;
+    }
+
     protected override Expression VisitTable(TableExpression tableExpression)
     {
         //NOTE: TableExpression is a sealed class so cannot be overridden without

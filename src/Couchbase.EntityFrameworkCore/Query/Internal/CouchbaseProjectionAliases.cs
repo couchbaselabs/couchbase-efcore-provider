@@ -97,6 +97,14 @@ internal static class CouchbaseProjectionAliases
             return c.Name;
         }
 
+        // A whole complex type (or owned type mapped to JSON): its container field, which N1QL
+        // names after the field (`d`.`Address` comes back as "Address"). A path inside it gets an
+        // explicit alias instead.
+        if (projection.Expression is JsonScalarExpression { Path.Count: 0, Json: ColumnExpression container })
+        {
+            return container.Name;
+        }
+
         if (projection.Expression is ScalarSubqueryExpression { Subquery: var subquery }
             && CouchbaseQuerySqlGenerator.TryResolveOwnedElementAt(subquery, out _, out _, out _, out var elementAtColumn))
         {
