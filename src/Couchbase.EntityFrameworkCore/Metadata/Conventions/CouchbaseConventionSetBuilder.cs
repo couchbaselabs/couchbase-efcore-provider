@@ -24,7 +24,7 @@ public class CouchbaseConventionSetBuilder : RelationalConventionSetBuilder
         conventionSet.Add(new DateTimeFormatConvention(Dependencies));
         conventionSet.Add(new UnixMillisDateTimeConvention(Dependencies));
         conventionSet.Add(new CouchbaseMetaConvention(Dependencies));
-        conventionSet.Add(new CouchbaseComplexJsonConvention());
+        conventionSet.Add(new CouchbaseJsonMappingConvention());
         return conventionSet;
     }
 }
