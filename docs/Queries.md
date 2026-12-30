@@ -316,11 +316,8 @@ N1QL's own `MISSING`-for-out-of-range semantics.
 over a local in-memory collection are not supported for a primitive collection source — see
 [Limitations](limitations.md).
 
-Indexer/`.ElementAt()` is also supported over a depth-1 `OwnsMany` navigation (e.g.
-`customer.ContactMethods[0].Type`), translating to the same native array-subscript approach, as
-are `.Any(predicate)`, `.All(predicate)`, and `.Count(predicate)` — see
-[Modeling — OwnsMany](modeling.md#ownsmany) (including why `.Contains()` directly on an `OwnsMany`
-navigation is not supported).
+Collections of objects (complex collections and `OwnsMany` navigations) support the same operators
+and more, at any depth — see [Modeling — Querying](modeling.md#querying).
 
 ## SQL queries
 

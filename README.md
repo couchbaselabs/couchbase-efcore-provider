@@ -19,13 +19,11 @@ Install-Package Couchbase.EntityFrameworkCore
 ```
 
 ### Control casing
-This is  required as the Couchbase defaults to Camel-Casing but EF Core defaults to Pascal-Casing for generated SQL:
-
-```ps1
-Install-Package EFCore.NamingConventions
-```
-
-Without this queries will likely return back empty results as the JSON is case sensitive.
+Field names in SQL++ are case sensitive. By default the provider uses the EF Core property names
+(`FirstName`) as field names; for camelCase documents (`firstName`), set `FieldNamingPolicy` as in
+the example below. If the casing does not match your documents, queries return the .NET default
+value for every property whose field was not found. See
+[Controlling Querying Casing](docs/configuration.md#controlling-querying-casing).
 
 ## Get Started
 
@@ -43,8 +41,8 @@ protected override void OnConfiguring(DbContextOptionsBuilder options)
                 {
                     couchbaseDbContextOptions.Bucket = "OrdersDB";
                     couchbaseDbContextOptions.Scope = "_default";
-                })
-        .UseCamelCaseNamingConvention();
+                    couchbaseDbContextOptions.FieldNamingPolicy = JsonNamingPolicy.CamelCase;
+                });
 ```
 
 In this example Order is a simple entity with a reference to the [owned type](https://learn.microsoft.com/en-us/ef/core/modeling/owned-entities) StreetAddress.
