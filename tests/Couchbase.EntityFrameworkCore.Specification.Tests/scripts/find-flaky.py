@@ -10,11 +10,13 @@ With --update, the tests are added to flaky.txt and removed from known-failures.
 they are only listed.
 
 It also lists the flaky.txt entries whose outcome did not change: those that passed in every run
-where they ran (perhaps no longer flaky; remove them) and those that failed in every run where they
-ran (perhaps a real failure; move them to known-failures.txt). --update does not change these; an
-entry that did not run is in neither list. Both lists must exist.
+where they ran (perhaps no longer flaky) and those that failed in every run where they ran (perhaps
+a real failure). An entry that did not run is in neither list. With --update, an entry that ran in
+at least --min-runs runs (default 7, for example the last seven nightlies) with the same outcome
+each time leaves flaky.txt: one that always passed is removed, and one that always failed moves to
+known-failures.txt. Entries with fewer runs are only listed. Both lists must exist.
 
-Usage: find-flaky.py --runs DIR DIR [DIR...] [--baseline FILE] [--flaky FILE] [--update]
+Usage: find-flaky.py --runs DIR DIR [DIR...] [--baseline FILE] [--flaky FILE] [--min-runs N] [--update]
 """
 import argparse
 import os
@@ -36,6 +38,7 @@ def main():
     parser.add_argument("--runs", required=True, nargs="+")
     parser.add_argument("--baseline", default=DEFAULT_BASELINE)
     parser.add_argument("--flaky", default=DEFAULT_FLAKY)
+    parser.add_argument("--min-runs", type=int, default=7)
     parser.add_argument("--update", action="store_true")
     args = parser.parse_args()
     if len(args.runs) < 2:
@@ -44,7 +47,14 @@ def main():
     # Read the lists first, so that a wrong path stops before anything is written.
     flaky = read_flaky(args.flaky)
     known, known_aborted = read_baseline(args.baseline)
-    passed, failed, _, _ = read_results([d for run_dir in args.runs for d in result_dirs(run_dir)])
+    passed, failed = set(), set()
+    runs_of = {}  # flaky entry -> number of runs in which it passed or failed
+    for run_dir in args.runs:
+        run_passed, run_failed, _, _ = read_results(result_dirs(run_dir))
+        passed |= run_passed
+        failed |= run_failed
+        for name in flaky & (run_passed | run_failed):
+            runs_of[name] = runs_of.get(name, 0) + 1
 
     found = (passed & failed) - flaky
     print(f"{len(args.runs)} runs: {len(passed & failed)} tests both passed and failed; "
@@ -52,19 +62,26 @@ def main():
     for name in sorted(found):
         print(f"  {name}")
 
+    always_passed = flaky & (passed - failed)
+    always_failed = flaky & (failed - passed)
     for title, items in ((f"In {os.path.basename(args.flaky)} but passed in every run where they ran",
-                          sorted(flaky & (passed - failed))),
+                          always_passed),
                          (f"In {os.path.basename(args.flaky)} but failed in every run where they ran",
-                          sorted(flaky & (failed - passed)))):
+                          always_failed)):
         if items:
             print(f"\n{title} ({len(items)}):")
-            for name in items:
-                print(f"  {name}")
+            for name in sorted(items):
+                enough = "" if runs_of[name] >= args.min_runs else f"; fewer than {args.min_runs}, kept"
+                print(f"  {name} ({runs_of[name]} runs{enough})")
 
-    if args.update and found:
-        write_flaky(args.flaky, flaky | found)
-        write_baseline(args.baseline, known - found, known_aborted)
+    settled_passed = {n for n in always_passed if runs_of[n] >= args.min_runs}
+    settled_failed = {n for n in always_failed if runs_of[n] >= args.min_runs}
+    if args.update and (found or settled_passed or settled_failed):
+        write_flaky(args.flaky, (flaky | found) - settled_passed - settled_failed)
+        write_baseline(args.baseline, (known - found) | settled_failed, known_aborted)
         print(f"\nAdded {len(found)} to {args.flaky}; removed {len(known & found)} from {args.baseline}")
+        print(f"Removed {len(settled_passed)} that always passed; moved {len(settled_failed)} that always "
+              f"failed to {args.baseline}")
     return 0
 
 
