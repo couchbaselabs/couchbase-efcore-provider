@@ -315,6 +315,11 @@ If no cluster is registered in application DI, each context creates and owns its
 (the original behavior). Cluster sharing only applies when contexts are registered through
 `AddCouchbase<TContext>` — the application must register the cluster in DI for it to be shared.
 
+The provider reads and writes its documents itself, so the shared cluster's serializer does not
+affect them. If your own code also uses the SDK on the same documents, see
+[Sharing documents with your own SDK code](#sharing-documents-with-your-own-sdk-code): the SDK's
+default serializer camelCases field names.
+
 ### Multiple clusters
 
 When an application must talk to **more than one physical Couchbase Server cluster**, register a
@@ -399,40 +404,52 @@ optionsBuilder.UseCouchbase(_clusterOptions, couchbaseDbContextOptions =>
 The policy applies to every field in the document: the entity's own fields, the fields that hold
 its complex and owned values, and the fields inside those at any depth. Any `JsonNamingPolicy` can
 be used, such as `JsonNamingPolicy.SnakeCaseLower`. A name set in the model is kept as written:
-`HasColumnName`/`[Column]` for an entity's property, `ToJson("name")` for a complex or owned value,
-and `HasJsonPropertyName`/`[JsonPropertyName]` for a property inside one.
+`HasColumnName`, `[Column]`, `[JsonPropertyName]` or Newtonsoft.Json's `[JsonProperty("name")]` on a
+property, `ToJson("name")` for a complex or owned value, and `HasJsonPropertyName` for a property
+inside one.
 
 The [EFCore.NamingConventions](https://github.com/efcore/EFCore.NamingConventions) package also
 renames fields, through its own model conventions; use one or the other.
 
+If your own SDK code reads or writes the same documents, the field names must match the ones your
+serializer uses — see [Sharing documents with your own SDK code](#sharing-documents-with-your-own-sdk-code).
+
 ## Serializers
 
-The provider reads query results with **its own System.Text.Json serializer**, whatever serializer
-the cluster is configured with, so a custom serializer never affects how rows are read. This holds
-whether the provider creates the cluster or the application supplies it.
+The provider reads and writes entity documents **itself**, with its own System.Text.Json
+serializer, whatever serializer the cluster is configured with. The model alone decides a
+document's shape: field names (property names, `FieldNamingPolicy` and names set in the model),
+value formats (EF Core's type mappings and your value converters), and complex and owned values as
+nested JSON. This holds whether the provider creates the cluster or the application shares its own.
 
-What the cluster's serializer does control depends on who creates the cluster.
+The cluster's serializer applies to everything else that uses the SDK:
 
-**When the provider creates the cluster** (the default: you pass `ClusterOptions` to
-`UseCouchbase`/`AddCouchbase<TContext>` and there is no application-registered cluster):
+- your own code's KV operations and queries, on a cluster your application shares;
+- `FromSql`/`FromSqlRaw` queries into a type that is not an entity type, which are deserialized
+  directly into that type. A `FromSql` query over an entity type is read through the model like any
+  other query.
 
-- A serializer you supply with `ClusterOptions.WithSerializer(...)` that is **not** the SDK's
-  `DefaultSerializer` (for example your own `ITypeSerializer` built on Newtonsoft.Json) is kept. It
-  is used when the provider writes documents, and when `FromSql`/`FromSqlRaw` materializes results
-  into your own types.
-- If you configure no serializer, or the SDK's `DefaultSerializer`, the provider replaces it with
-  System.Text.Json. This includes a `DefaultSerializer` you constructed with your own
-  Newtonsoft.Json settings: those settings are **not** applied. To keep custom settings, supply
-  your own `ITypeSerializer` instead.
+When the provider creates the cluster and you configure no serializer (or the SDK's
+`DefaultSerializer`), it configures System.Text.Json; a serializer you supply with
+`ClusterOptions.WithSerializer(...)` is kept. A shared cluster is used exactly as your application
+registered it.
 
-**When the application shares its own cluster** (the recommended setup, see
-[Sharing a single cluster](#sharing-a-single-cluster-recommended), or a keyed cluster selected with
-`ServiceKey`): the provider uses that cluster exactly as the application registered it and does not
-replace its serializer. Configure the serializer on the application's cluster registration (the
-`services.AddCouchbase(...)`/`AddKeyedCouchbase(...)` call); whatever it is, including a
-`DefaultSerializer` with custom settings, stays in force for writes and for `FromSql` results
-materialized into your own types. The serializer on the `ClusterOptions` you pass to
-`UseCouchbase`/`AddCouchbase<TContext>` is ignored in that case.
+To shape how a value is stored, configure the model: a value converter (`HasConversion`) for the
+value, and a field name as described in [Controlling Querying Casing](#controlling-querying-casing).
+A serializer's `[JsonConverter]` attribute on a property is not applied, and model validation logs
+`CouchbaseEventId.JsonConverterAttributeIgnoredWarning` for it.
 
-Entity property values are converted by EF Core's own value converters before they are written, so
-most applications never need to configure a serializer at all.
+### Sharing documents with your own SDK code
+
+If your application also reads or writes these documents with the SDK directly (for example
+`collection.GetAsync(id)` followed by `ContentAs<Customer>()`), both sides must agree on the
+document's format:
+
+- **Field names.** The SDK's `DefaultSerializer` (Newtonsoft.Json), which a cluster uses when no
+  other serializer is configured, writes camelCase field names (`firstName`). Set
+  `FieldNamingPolicy = JsonNamingPolicy.CamelCase` so the provider uses the same names. With another
+  serializer, use the naming policy that matches it, or name fields explicitly with
+  `[JsonPropertyName]`/`[JsonProperty("name")]`, which both your serializer and the provider read.
+- **Values.** Dates and times are ISO 8601 strings by default on both sides. If your serializer is
+  configured differently (a custom date format, enums as strings, custom converters), configure a
+  matching value converter on the property, or the two sides will not read each other's values.

@@ -13,6 +13,15 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
   nested object instead of flat `Navigation_Property` fields, and every owned type is stored in its
   owner's document. A key cannot be configured on an owned collection (EF Core rejects the model), and
   `HasData` cannot seed owned types. See [Nested data](docs/modeling.md#nested-data-complex-types-and-owned-types).
+- **The provider writes documents itself, not with the cluster's serializer** (breaking). Documents
+  are serialized from the model with System.Text.Json and written with `RawJsonTranscoder`, so a
+  custom serializer (or the SDK's Newtonsoft-based `DefaultSerializer` on a shared cluster) no longer
+  changes them. Before, such a serializer camelCased every field name and could not write complex or
+  owned values. A `FromSql` query over an entity type is now read through the model too. Shape values
+  with value converters and field names in the model; a `[JsonConverter]` attribute is not applied
+  (logged as `CouchbaseEventId.JsonConverterAttributeIgnoredWarning`). See
+  [Serializers](docs/configuration.md#serializers).
+- **`[JsonPropertyName]` and `[JsonProperty("name")]` win over `FieldNamingPolicy`**, like `[Column]`.
 - **`FieldNamingPolicy` names every field in the document and defaults to `null`** (breaking). It
   applied only to `OwnsMany` collections, with camelCase as the default. Field names are now the EF
   Core names unless a policy is set; set `JsonNamingPolicy.CamelCase` for camelCase documents. See
