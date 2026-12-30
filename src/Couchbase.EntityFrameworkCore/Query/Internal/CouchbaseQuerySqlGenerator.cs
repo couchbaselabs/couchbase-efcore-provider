@@ -1283,6 +1283,23 @@ public class CouchbaseQuerySqlGenerator : QuerySqlGenerator
     }
 
     /// <summary>
+    /// A parameter holding a whole complex value (comparing <c>c.Address == address</c>) is sent as
+    /// JSON text, and SQL++ never treats a string as equal to an object, so it is decoded first.
+    /// </summary>
+    protected override Expression VisitSqlParameter(SqlParameterExpression sqlParameterExpression)
+    {
+        if (sqlParameterExpression.TypeMapping is not CouchbaseJsonTypeMapping)
+        {
+            return base.VisitSqlParameter(sqlParameterExpression);
+        }
+
+        Sql.Append("DECODE_JSON(");
+        base.VisitSqlParameter(sqlParameterExpression);
+        Sql.Append(")");
+        return sqlParameterExpression;
+    }
+
+    /// <summary>
     /// A value inside a complex type (or an owned type mapped to JSON). Its container is a field of
     /// the document, so the path is plain SQL++ member access: <c>`d`.`ShippingAddress`.`ZipCode`</c>,
     /// <c>`d`.`Reviews`[0]</c>.
@@ -1427,6 +1444,22 @@ public class CouchbaseQuerySqlGenerator : QuerySqlGenerator
         {
             CheckForMismatchedDateTimeStorageComparison(sqlBinaryExpression.Left, sqlBinaryExpression.Right);
             CheckForMismatchedDateTimeStorageComparison(sqlBinaryExpression.Right, sqlBinaryExpression.Left);
+        }
+
+        // Two whole complex values (objects or arrays). SQL++ compares objects field by field, and a
+        // null field makes the whole comparison NULL, so two identical addresses with a null
+        // AddressLine2 would not be equal. Their JSON encodings compare as plain strings instead:
+        // both sides are encoded by the server from its own parsed values, so field order and
+        // number formatting agree.
+        if (sqlBinaryExpression.OperatorType is ExpressionType.Equal or ExpressionType.NotEqual
+            && (sqlBinaryExpression.Left.TypeMapping is JsonTypeMapping || sqlBinaryExpression.Right.TypeMapping is JsonTypeMapping))
+        {
+            Sql.Append("ENCODE_JSON(");
+            Visit(sqlBinaryExpression.Left);
+            Sql.Append(")").Append(GetOperator(sqlBinaryExpression)).Append("ENCODE_JSON(");
+            Visit(sqlBinaryExpression.Right);
+            Sql.Append(")");
+            return sqlBinaryExpression;
         }
 
         return base.VisitSqlBinary(sqlBinaryExpression);

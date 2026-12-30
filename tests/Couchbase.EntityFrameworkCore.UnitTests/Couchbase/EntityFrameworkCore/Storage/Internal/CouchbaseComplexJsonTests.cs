@@ -101,7 +101,7 @@ public class CouchbaseComplexJsonTests
 
         var sql = ctx.Hotels.ToQueryString();
 
-        Assert.Contains("`b`.`Address`, `b`.`geo`, `b`.`Reviews`", sql);
+        Assert.Contains("`b`.`Address`, `b`.`Billing`, `b`.`geo`, `b`.`Reviews`", sql);
         Assert.DoesNotContain("Address_", sql);
     }
 
@@ -113,6 +113,39 @@ public class CouchbaseComplexJsonTests
         var sql = ctx.Hotels.Select(h => h.Address.Zip).ToQueryString();
 
         Assert.Contains("`b`.`Address`.`Zip`", sql);
+    }
+
+    [Fact]
+    public void Query_CompareComplexValueToParameter_DecodesTheJsonParameter()
+    {
+        using var ctx = CreateContext();
+        var address = new Address { City = "Paris", Zip = 75001, Country = new Country { Code = "FR" } };
+
+        var sql = ctx.Hotels.Where(h => h.Address == address).ToQueryString();
+
+        Assert.Contains("ENCODE_JSON(`b`.`Address`) = ENCODE_JSON(DECODE_JSON($entity_equality_address))", sql);
+    }
+
+    [Fact]
+    public void Query_CompareTwoComplexValues_ComparesTheirJsonEncodings()
+    {
+        using var ctx = CreateContext();
+
+        var sql = ctx.Hotels.Where(h => h.Address == h.Billing).ToQueryString();
+
+        // Object comparison in SQL++ is NULL when a field is null, so equal values with a null
+        // field would not match.
+        Assert.Contains("ENCODE_JSON(`b`.`Address`) = ENCODE_JSON(`b`.`Billing`)", sql);
+    }
+
+    [Fact]
+    public void Query_CompareNestedComplexValues_ComparesTheirJsonEncodings()
+    {
+        using var ctx = CreateContext();
+
+        var sql = ctx.Hotels.Where(h => h.Address.Country == h.Billing!.Country).ToQueryString();
+
+        Assert.Contains("ENCODE_JSON(`b`.`Address`.`Country`) = ENCODE_JSON(`b`.`Billing`.`Country`)", sql);
     }
 
     private static Dictionary<string, object?> Hydrate(HotelContext ctx, Hotel hotel)
@@ -138,6 +171,7 @@ public class CouchbaseComplexJsonTests
         public string Name { get; set; } = "";
         public Address Address { get; set; } = null!;
         public Geo? Geo { get; set; }
+        public Address? Billing { get; set; }
         public List<Review> Reviews { get; set; } = [];
     }
 
@@ -176,6 +210,7 @@ public class CouchbaseComplexJsonTests
                 b.Property(h => h.Id).ValueGeneratedNever();
                 b.ComplexProperty(h => h.Address, a => a.ComplexProperty(x => x.Country));
                 b.ComplexProperty(h => h.Geo, g => g.ToJson("geo"));
+                b.ComplexProperty(h => h.Billing, a => a.ComplexProperty(x => x.Country));
                 b.ComplexCollection(h => h.Reviews);
             });
     }
