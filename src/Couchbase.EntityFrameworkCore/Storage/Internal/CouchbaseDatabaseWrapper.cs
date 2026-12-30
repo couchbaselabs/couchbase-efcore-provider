@@ -1,6 +1,7 @@
 using System.Collections;
 using Couchbase.EntityFrameworkCore.Diagnostics.Internal;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Couchbase.EntityFrameworkCore.Extensions;
 using Couchbase.EntityFrameworkCore.Infrastructure;
 using Couchbase.EntityFrameworkCore.Internal;
@@ -571,6 +572,86 @@ public class CouchbaseDatabaseWrapper : Database
     // document-body field at all -- it must never be written, regardless of whether it happens to
     // be a shadow property or a real CLR property (the documented usage is a real property, e.g.
     // `public ulong Cas { get; set; }`, so IsShadowProperty() alone would not catch it).
+    /// <summary>
+    /// Writes each complex property of the entity as a nested object under its container field (a
+    /// complex collection as an array), the field the query path reads (<c>`d`.`Address`</c>) and
+    /// filters on (<c>`d`.`Address`.`City`</c>).
+    /// </summary>
+    internal static void AddComplexProperties(
+        Dictionary<string, object?> doc, IEntityType entityType, IUpdateEntry updateEntry)
+    {
+        foreach (var complexProperty in entityType.GetComplexProperties())
+        {
+            var container = CouchbaseJsonFieldNames.GetFieldName(complexProperty.ComplexType);
+            doc[container] = SerializeComplexValue(complexProperty, updateEntry.GetCurrentValue(complexProperty));
+        }
+    }
+
+    private static JsonNode? SerializeComplexValue(IComplexProperty complexProperty, object? value)
+    {
+        if (value == null)
+        {
+            return null;
+        }
+
+        if (complexProperty.IsCollection)
+        {
+            var items = new JsonArray();
+            foreach (var item in (IEnumerable)value)
+            {
+                items.Add(item == null ? null : SerializeComplexObject(complexProperty.ComplexType, item));
+            }
+
+            return items;
+        }
+
+        return SerializeComplexObject(complexProperty.ComplexType, value);
+    }
+
+    /// <summary>
+    /// One complex object as JSON. Each value is written by the property's EF Core JSON
+    /// reader/writer, the same one the query path reads it back with, so value converters and
+    /// formats round-trip; the field names are the model's JSON property names.
+    /// </summary>
+    private static JsonObject SerializeComplexObject(IComplexType complexType, object instance)
+    {
+        var obj = new JsonObject();
+        foreach (var property in complexType.GetProperties())
+        {
+            if (property.IsShadowProperty())
+            {
+                continue;
+            }
+
+            var value = property.GetGetter().GetClrValue(instance);
+            obj[property.GetJsonPropertyName() ?? property.Name] = SerializeScalar(property, value);
+        }
+
+        foreach (var nested in complexType.GetComplexProperties())
+        {
+            var value = nested.GetGetter().GetClrValue(instance);
+            obj[nested.GetJsonPropertyName() ?? nested.Name] = SerializeComplexValue(nested, value);
+        }
+
+        return obj;
+    }
+
+    private static JsonNode? SerializeScalar(IProperty property, object? value)
+    {
+        if (value == null)
+        {
+            return null;
+        }
+
+        var readerWriter = property.GetJsonValueReaderWriter() ?? property.GetTypeMapping().JsonValueReaderWriter;
+        if (readerWriter != null)
+        {
+            return JsonNode.Parse(readerWriter.ToJsonString(value));
+        }
+
+        return JsonSerializer.SerializeToNode(ApplyConverter(property, value));
+    }
+
     private static bool IsMetaBacked(IProperty property)
         => property.FindAnnotation(CouchbaseMetaAnnotationNames.MetaField) != null;
 
@@ -625,6 +706,7 @@ public class CouchbaseDatabaseWrapper : Database
                 var rawValue = updateEntry.GetCurrentValue(property);
                 regularDoc[property.GetColumnName()] = ApplyConverter(property, rawValue);
             }
+            AddComplexProperties(regularDoc, entityType, updateEntry);
             return regularDoc;
         }
 
@@ -685,6 +767,7 @@ public class CouchbaseDatabaseWrapper : Database
             }
         }
 
+        AddComplexProperties(doc, entityType, updateEntry);
         return doc;
     }
 

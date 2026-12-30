@@ -35,6 +35,7 @@ untranslated-linq	could not be translated	A LINQ operator or method has no SQL++
 projected-value-null	Values differ\nExpected: .*\nActual:\s+null\s*$	A projected value reads back as null: a complex or owned member projected on its own (the document shape), and a conditional EF Core optimizes to a column (needs diagnosis)		TestOutputWrapper
 reader-dbnull	Object cannot be cast from DBNull	The reader returns null for a non-nullable value (a missing field read as int)
 reader-json-object	actual value was of type 'System.Text.Json.JsonElement'	The reader returns a JSON object where a scalar is expected (aggregate subquery in a projection)
+json-setop-cast	Unable to cast object of type 'Microsoft\.EntityFrameworkCore\.Query\.JsonQueryExpression' to type 'Microsoft\.EntityFrameworkCore\.Query\.SqlExpressions\.SqlExpression'	EF Core: a set operation over two different complex types stored as JSON throws InvalidCastException, not the InvalidOperationException the test expects (both reject the query)
 reader-empty-json	The empty string is not valid JSON	A set operation over complex types reads an empty JSON value
 reader-ordinal	Ordinal \d+ is out of range	Reader ordinal out of range (GroupBy with Include)
 property-save-behavior		The save path ignores PropertySaveBehavior (BeforeSave/AfterSave Ignore and Throw): every property is written	CBEF-151	StoreGeneratedTestBase

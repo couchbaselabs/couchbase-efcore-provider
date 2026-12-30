@@ -1282,6 +1282,49 @@ public class CouchbaseQuerySqlGenerator : QuerySqlGenerator
         return arrayConstantExpression;
     }
 
+    /// <summary>
+    /// A parameter holding a whole complex value (comparing <c>c.Address == address</c>) is sent as
+    /// JSON text, and SQL++ never treats a string as equal to an object, so it is decoded first.
+    /// </summary>
+    protected override Expression VisitSqlParameter(SqlParameterExpression sqlParameterExpression)
+    {
+        if (sqlParameterExpression.TypeMapping is not CouchbaseJsonTypeMapping)
+        {
+            return base.VisitSqlParameter(sqlParameterExpression);
+        }
+
+        Sql.Append("DECODE_JSON(");
+        base.VisitSqlParameter(sqlParameterExpression);
+        Sql.Append(")");
+        return sqlParameterExpression;
+    }
+
+    /// <summary>
+    /// A value inside a complex type (or an owned type mapped to JSON). Its container is a field of
+    /// the document, so the path is plain SQL++ member access: <c>`d`.`ShippingAddress`.`ZipCode`</c>,
+    /// <c>`d`.`Reviews`[0]</c>.
+    /// </summary>
+    protected override Expression VisitJsonScalar(JsonScalarExpression jsonScalarExpression)
+    {
+        Visit(jsonScalarExpression.Json);
+
+        foreach (var segment in jsonScalarExpression.Path)
+        {
+            if (segment.PropertyName is { } propertyName)
+            {
+                Sql.Append(".").Append(Dependencies.SqlGenerationHelper.DelimitIdentifier(propertyName));
+            }
+            else if (segment.ArrayIndex is { } arrayIndex)
+            {
+                Sql.Append("[");
+                Visit(arrayIndex);
+                Sql.Append("]");
+            }
+        }
+
+        return jsonScalarExpression;
+    }
+
     protected override Expression VisitTable(TableExpression tableExpression)
     {
         //NOTE: TableExpression is a sealed class so cannot be overridden without
@@ -1403,6 +1446,22 @@ public class CouchbaseQuerySqlGenerator : QuerySqlGenerator
             CheckForMismatchedDateTimeStorageComparison(sqlBinaryExpression.Right, sqlBinaryExpression.Left);
         }
 
+        // Two whole complex values (objects or arrays). SQL++ compares objects field by field, and a
+        // null field makes the whole comparison NULL, so two identical addresses with a null
+        // AddressLine2 would not be equal. Their JSON encodings compare as plain strings instead:
+        // both sides are encoded by the server from its own parsed values, so field order and
+        // number formatting agree.
+        if (sqlBinaryExpression.OperatorType is ExpressionType.Equal or ExpressionType.NotEqual
+            && (sqlBinaryExpression.Left.TypeMapping is JsonTypeMapping || sqlBinaryExpression.Right.TypeMapping is JsonTypeMapping))
+        {
+            Sql.Append("ENCODE_JSON(");
+            Visit(sqlBinaryExpression.Left);
+            Sql.Append(")").Append(GetOperator(sqlBinaryExpression)).Append("ENCODE_JSON(");
+            Visit(sqlBinaryExpression.Right);
+            Sql.Append(")");
+            return sqlBinaryExpression;
+        }
+
         return base.VisitSqlBinary(sqlBinaryExpression);
     }
 
@@ -1445,7 +1504,7 @@ public class CouchbaseQuerySqlGenerator : QuerySqlGenerator
         // (e.g. "title", not "Title"), unlike every other column this generator renders.
         var propertyName = columnExpression.TableAlias == _ownedAnyAlias
             ? _fieldNamingPolicy?.ConvertName(columnExpression.Name) ?? columnExpression.Name
-            : columnExpression.Name;
+            : CouchbaseJsonFieldNames.FindRenamedField(columnExpression) ?? columnExpression.Name;
 
         Sql.Append(helper.DelimitIdentifier(columnExpression.TableAlias))
             .Append(".")
