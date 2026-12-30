@@ -582,7 +582,7 @@ public class CouchbaseDatabaseWrapper : Database
     {
         foreach (var complexProperty in entityType.GetComplexProperties())
         {
-            var container = complexProperty.ComplexType.GetContainerColumnName() ?? complexProperty.Name;
+            var container = CouchbaseJsonFieldNames.GetFieldName(complexProperty.ComplexType);
             doc[container] = SerializeComplexValue(complexProperty, updateEntry.GetCurrentValue(complexProperty));
         }
     }

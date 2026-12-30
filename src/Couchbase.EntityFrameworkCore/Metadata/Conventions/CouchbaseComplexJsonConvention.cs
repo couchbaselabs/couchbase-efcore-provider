@@ -1,3 +1,4 @@
+using Couchbase.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -45,6 +46,44 @@ public class CouchbaseComplexJsonConvention : IComplexPropertyAddedConvention, I
             foreach (var complexProperty in entityType.GetDeclaredComplexProperties())
             {
                 MoveColumnNamesToJsonPropertyNames(complexProperty.ComplexType);
+            }
+        }
+
+        SeparateSharedContainers(modelBuilder.Metadata);
+    }
+
+    /// <summary>
+    /// TPH sibling types that each declare a complex property of the same name (<c>Mother.Culture</c>,
+    /// <c>Father.Culture</c>) store it in the same field of their own documents, but EF Core's
+    /// relational model cannot hold two containers of one name in one table. Every container after
+    /// the first gets a unique column name, and keeps the field name in
+    /// <see cref="CouchbaseJsonFieldNames.Annotation"/>.
+    /// </summary>
+    private static void SeparateSharedContainers(IConventionModel model)
+    {
+        foreach (var table in model.GetEntityTypes().Where(e => e.GetTableName() != null).GroupBy(e => e.GetTableName()))
+        {
+            var containers = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var entityType in table)
+            {
+                foreach (var complexProperty in entityType.GetDeclaredComplexProperties())
+                {
+                    var complexType = (IMutableComplexType)complexProperty.ComplexType;
+                    var container = complexType.GetContainerColumnName();
+                    if (container == null || containers.Add(container))
+                    {
+                        continue;
+                    }
+
+                    var unique = container + "_" + entityType.ShortName();
+                    for (var i = 0; !containers.Add(unique); i++)
+                    {
+                        unique = container + "_" + entityType.ShortName() + i;
+                    }
+
+                    complexType.SetContainerColumnName(unique);
+                    complexType.SetAnnotation(CouchbaseJsonFieldNames.Annotation, container);
+                }
             }
         }
     }

@@ -128,6 +128,11 @@ internal static class CouchbaseProjectionAliases
     /// </summary>
     public static bool NeedsExplicitAlias(ProjectionExpression projection)
         => (projection.Expression is ColumnExpression c && GetMetaField(c) != null)
+            // A JSON container whose document field differs from its column name (see
+            // CouchbaseJsonFieldNames): N1QL names it after the field, the reader looks for the column.
+            || (projection.Expression is ColumnExpression renamed && CouchbaseJsonFieldNames.FindRenamedField(renamed) != null)
+            || (projection.Expression is JsonScalarExpression { Path.Count: 0, Json: ColumnExpression container }
+                && CouchbaseJsonFieldNames.FindRenamedField(container) != null)
             || (projection.Expression is ScalarSubqueryExpression { Subquery: var subquery }
                 && CouchbaseQuerySqlGenerator.TryResolveOwnedElementAt(subquery, out _, out _, out _, out _));
 

@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Couchbase.EntityFrameworkCore.Extensions;
+using Couchbase.EntityFrameworkCore.Metadata;
 using Couchbase.EntityFrameworkCore.Storage.Internal;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -173,7 +174,27 @@ public class CouchbaseComplexJsonTests
         Assert.Contains("`b`.`geo`.`lng`", sql);
     }
 
-    private static Dictionary<string, object?> Hydrate(HotelContext ctx, Hotel hotel)
+    [Fact]
+    public void TphSiblings_WithSameComplexProperty_EachStoreItInTheirOwnField()
+    {
+        using var ctx = CreateFamilyContext();
+        var father = new Father { Id = 1, Culture = new Culture { Rating = 7 } };
+        ctx.Add(father);
+
+        // EF Core's relational model cannot hold two "Culture" containers in one table.
+        var relationalModel = ctx.Model.GetRelationalModel();
+        var fatherCulture = ctx.Model.FindEntityType(typeof(Father))!.FindComplexProperty(nameof(Father.Culture))!.ComplexType;
+        var doc = Hydrate(ctx, father);
+        var sql = ctx.Set<Parent>().ToQueryString();
+
+        Assert.NotNull(relationalModel);
+        Assert.Equal("Culture", CouchbaseJsonFieldNames.GetFieldName(fatherCulture));
+        Assert.Equal(7, (int?)((JsonObject)doc["Culture"]!)["Rating"]);
+        // One sibling's container is renamed in the model; both read the document's "Culture" field.
+        Assert.Matches("`b`.`Culture`, `b`.`Culture` AS `Culture_(Mother|Father)`", sql);
+    }
+
+    private static Dictionary<string, object?> Hydrate(DbContext ctx, object hotel)
     {
         var entry = (IUpdateEntry)ctx.Entry(hotel).GetInfrastructure();
         return Assert.IsType<Dictionary<string, object?>>(CouchbaseDatabaseWrapper.HydrateObjectFromEntity(entry));
@@ -188,6 +209,51 @@ public class CouchbaseComplexJsonTests
         var builder = new DbContextOptionsBuilder<HotelContext>();
         builder.UseCouchbaseProvider(clusterOptions);
         return new HotelContext(builder.Options);
+    }
+
+    private static FamilyContext CreateFamilyContext()
+    {
+        var clusterOptions = new ClusterOptions()
+            .WithConnectionString("couchbase://localhost")
+            .WithPasswordAuthentication("Administrator", "password");
+
+        var builder = new DbContextOptionsBuilder<FamilyContext>();
+        builder.UseCouchbaseProvider(clusterOptions);
+        return new FamilyContext(builder.Options);
+    }
+
+    private abstract class Parent
+    {
+        public int Id { get; set; }
+    }
+
+    private class Mother : Parent
+    {
+        public Culture Culture { get; set; }
+    }
+
+    private class Father : Parent
+    {
+        public Culture Culture { get; set; }
+    }
+
+    private struct Culture
+    {
+        public int Rating { get; set; }
+    }
+
+    private class FamilyContext(DbContextOptions<FamilyContext> options) : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<Parent>(b =>
+            {
+                b.ToCouchbaseCollection("bucket", "scope", "parents");
+                b.Property(p => p.Id).ValueGeneratedNever();
+            });
+            modelBuilder.Entity<Mother>().ComplexProperty(m => m.Culture);
+            modelBuilder.Entity<Father>().ComplexProperty(f => f.Culture);
+        }
     }
 
     private class Hotel

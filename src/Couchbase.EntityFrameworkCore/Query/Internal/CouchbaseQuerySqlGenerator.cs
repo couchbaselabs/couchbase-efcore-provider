@@ -1504,7 +1504,7 @@ public class CouchbaseQuerySqlGenerator : QuerySqlGenerator
         // (e.g. "title", not "Title"), unlike every other column this generator renders.
         var propertyName = columnExpression.TableAlias == _ownedAnyAlias
             ? _fieldNamingPolicy?.ConvertName(columnExpression.Name) ?? columnExpression.Name
-            : columnExpression.Name;
+            : CouchbaseJsonFieldNames.FindRenamedField(columnExpression) ?? columnExpression.Name;
 
         Sql.Append(helper.DelimitIdentifier(columnExpression.TableAlias))
             .Append(".")
