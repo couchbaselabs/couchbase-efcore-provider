@@ -128,13 +128,27 @@ internal static class CouchbaseProjectionAliases
     /// occurrence of an effective alias is kept verbatim; subsequent duplicates get an
     /// incrementing numeric suffix (e.g. <c>rating</c>, <c>rating0</c>, <c>rating1</c>).
     /// </summary>
+    /// <remarks>
+    /// A projection with no effective alias (a scalar expression such as <c>COUNT(*)</c> or a
+    /// subquery) is named <see cref="UnnamedProjectionAlias"/>: without an alias the server names
+    /// it <c>$1</c>, and the reader, which looks it up by alias, would read null.
+    /// </remarks>
     public static string[] ComputeUnique(IReadOnlyList<ProjectionExpression> projections, JsonNamingPolicy? fieldNamingPolicy = null)
     {
         var names = new string[projections.Count];
         for (var i = 0; i < projections.Count; i++)
-            names[i] = EffectiveAlias(projections[i], fieldNamingPolicy);
+        {
+            var alias = EffectiveAlias(projections[i], fieldNamingPolicy);
+            names[i] = alias.Length == 0 ? UnnamedProjectionAlias : alias;
+        }
+
         return MakeUnique(names);
     }
+
+    /// <summary>
+    /// The alias given to a projection that has none (the name EF Core's relational providers use).
+    /// </summary>
+    public const string UnnamedProjectionAlias = "c";
 
     /// <summary>
     /// Makes a list of alias names collision-free, preserving order: the first occurrence of
