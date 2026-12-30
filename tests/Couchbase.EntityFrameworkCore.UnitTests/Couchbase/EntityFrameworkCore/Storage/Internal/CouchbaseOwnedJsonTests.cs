@@ -263,14 +263,14 @@ public class CouchbaseOwnedJsonTests
                 b.OwnsOne(c => c.Address, a =>
                 {
                     a.OwnsOne(x => x.Country);
-                    if (explicitNames)
+                    if (ExplicitNames)
                     {
                         a.ToJson("home");
                         a.Property(x => x.Street).HasJsonPropertyName("Street_Line");
                     }
                 });
                 b.OwnsMany(c => c.ContactMethods, m => m.OwnsMany(x => x.Tags));
-                if (explicitNames)
+                if (ExplicitNames)
                 {
                     b.Property(c => c.Name).HasColumnName("FullName");
                 }

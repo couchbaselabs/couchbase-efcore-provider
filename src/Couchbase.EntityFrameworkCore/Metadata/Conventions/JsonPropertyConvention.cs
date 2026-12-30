@@ -16,7 +16,12 @@ public class JsonPropertyConvention: PropertyAttributeConventionBase<JsonPropert
     protected override void ProcessPropertyAdded(IConventionPropertyBuilder propertyBuilder, JsonPropertyAttribute attribute,
         MemberInfo clrMember, IConventionContext context)
     {
-        propertyBuilder.HasColumnName(attribute.PropertyName);
+        // [JsonProperty] without a name (only Required, NullValueHandling, ...) names nothing. As a
+        // data annotation the name wins over FieldNamingPolicy, like [Column].
+        if (attribute.PropertyName is { } name)
+        {
+            propertyBuilder.HasColumnName(name, fromDataAnnotation: true);
+        }
     }
 }
 

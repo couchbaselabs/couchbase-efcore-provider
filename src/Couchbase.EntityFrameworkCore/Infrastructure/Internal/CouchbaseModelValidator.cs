@@ -1,3 +1,5 @@
+using Couchbase.EntityFrameworkCore.Diagnostics.Internal;
+using System.Reflection;
 using Couchbase.EntityFrameworkCore.ValueGeneration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -18,6 +20,48 @@ public class CouchbaseModelValidator : RelationalModelValidator
         ValidateNoTablePerType(model);
         base.Validate(model, logger);
         ValidateSequenceTypes(model);
+        WarnOnJsonConverterAttributes(model, logger);
+    }
+
+    private static readonly string[] JsonConverterAttributes =
+        ["System.Text.Json.Serialization.JsonConverterAttribute", "Newtonsoft.Json.JsonConverterAttribute"];
+
+    /// <summary>
+    /// The provider writes and reads documents itself, from the model, so a JSON serializer's
+    /// <c>[JsonConverter]</c> on a property (of an entity, owned or complex type) has no effect.
+    /// Warn rather than ignore it silently: the application expects it to shape the stored value.
+    /// </summary>
+    private static void WarnOnJsonConverterAttributes(IModel model, IDiagnosticsLogger<DbLoggerCategory.Model.Validation> logger)
+    {
+        foreach (var entityType in model.GetEntityTypes())
+        {
+            Warn(entityType);
+        }
+
+        void Warn(ITypeBase type)
+        {
+            foreach (var property in type.GetDeclaredProperties())
+            {
+                if ((property.PropertyInfo ?? (MemberInfo?)property.FieldInfo) is not { } member)
+                {
+                    continue;
+                }
+
+                foreach (var attribute in member.GetCustomAttributes(inherit: true))
+                {
+                    var name = attribute.GetType().FullName;
+                    if (name != null && JsonConverterAttributes.Contains(name))
+                    {
+                        logger.JsonConverterAttributeIgnoredWarning($"{type.DisplayName()}.{property.Name}", "[" + name + "]");
+                    }
+                }
+            }
+
+            foreach (var complexProperty in type.GetDeclaredComplexProperties())
+            {
+                Warn(complexProperty.ComplexType);
+            }
+        }
     }
 
     /// <summary>

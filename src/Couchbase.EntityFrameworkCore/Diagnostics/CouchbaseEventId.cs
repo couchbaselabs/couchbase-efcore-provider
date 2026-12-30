@@ -34,6 +34,7 @@ public static class CouchbaseEventId
         SchemaConfiguredWarning = CoreEventId.ProviderBaseId,
         SequenceConfiguredWarning,
         CompositeKeyWithValueGeneration,
+        JsonConverterAttributeIgnoredWarning,
 
         // Infrastructure events
         UnexpectedConnectionTypeWarning = CoreEventId.ProviderBaseId + 100,
@@ -102,6 +103,17 @@ public static class CouchbaseEventId
     ///     </para>
     /// </remarks>
     public static readonly EventId CompositeKeyWithValueGeneration = MakeValidationId(Id.CompositeKeyWithValueGeneration);
+
+    /// <summary>
+    ///     A property has a <c>[JsonConverter]</c> attribute (System.Text.Json or Newtonsoft.Json),
+    ///     which the provider does not apply: it writes and reads documents itself, from the model,
+    ///     not with a JSON serializer's attributes. Configure a value converter
+    ///     (<c>HasConversion</c>) instead.
+    /// </summary>
+    /// <remarks>
+    ///     This event is in the <see cref="DbLoggerCategory.Model.Validation" /> category.
+    /// </remarks>
+    public static readonly EventId JsonConverterAttributeIgnoredWarning = MakeValidationId(Id.JsonConverterAttributeIgnoredWarning);
 
     private static readonly string InfraPrefix = DbLoggerCategory.Infrastructure.Name + ".";
 

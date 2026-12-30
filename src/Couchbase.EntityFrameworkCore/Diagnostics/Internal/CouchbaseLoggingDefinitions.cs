@@ -41,6 +41,8 @@ public class CouchbaseLoggingDefinitions : RelationalLoggingDefinitions
     public EventDefinitionBase? LogFormatWarning;
 
     public EventDefinitionBase? LogSyncNotSupported;
+
+    public EventDefinitionBase? LogJsonConverterAttributeIgnored;
 }
 
 /* ************************************************************
