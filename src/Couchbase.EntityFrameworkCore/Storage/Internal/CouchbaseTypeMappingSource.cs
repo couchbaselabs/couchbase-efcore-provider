@@ -70,6 +70,10 @@ public class CouchbaseTypeMappingSource : RelationalTypeMappingSource
             { typeof(Guid), new GuidTypeMapping("STRING", DbType.Guid) },
             { typeof(byte[]), new CouchbaseByteArrayTypeMapping() },
 
+            // The container field of a complex type, or of an owned type mapped with ToJson():
+            // a nested object (or, for a collection, an array) in the document.
+            { typeof(JsonTypePlaceholder), CouchbaseJsonTypeMapping.Default },
+
             // JSON types
             {
                 typeof(JsonObject),
