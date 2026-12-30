@@ -3,6 +3,7 @@ using Couchbase.EntityFrameworkCore.Extensions;
 using Couchbase.EntityFrameworkCore.Storage.Internal;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Update;
 using Xunit;
 
@@ -148,6 +149,30 @@ public class CouchbaseComplexJsonTests
         Assert.Contains("ENCODE_JSON(`b`.`Address`.`Country`) = ENCODE_JSON(`b`.`Billing`.`Country`)", sql);
     }
 
+    [Fact]
+    public void ColumnNameInsideComplexType_IsTheNestedFieldName()
+    {
+        using var ctx = CreateContext();
+        var lon = ctx.Model.FindEntityType(typeof(Hotel))!.FindComplexProperty(nameof(Hotel.Geo))!.ComplexType
+            .FindProperty(nameof(Geo.Lon))!;
+        var hotel = new Hotel
+        {
+            Id = 3,
+            Address = new Address { Country = new Country() },
+            Geo = new Geo { Lat = 1, Lon = 2 },
+        };
+        ctx.Add(hotel);
+
+        var doc = Hydrate(ctx, hotel);
+        var sql = ctx.Hotels.Where(h => h.Geo!.Lon > 1).ToQueryString();
+
+        // EF Core rejects a column name on a property stored in JSON; in a document it is the field name.
+        Assert.Null(lon.FindAnnotation(RelationalAnnotationNames.ColumnName));
+        Assert.Equal("lng", lon.GetJsonPropertyName());
+        Assert.Equal(2, (double?)((JsonObject)doc["geo"]!)["lng"]);
+        Assert.Contains("`b`.`geo`.`lng`", sql);
+    }
+
     private static Dictionary<string, object?> Hydrate(HotelContext ctx, Hotel hotel)
     {
         var entry = (IUpdateEntry)ctx.Entry(hotel).GetInfrastructure();
@@ -209,7 +234,11 @@ public class CouchbaseComplexJsonTests
                 b.ToCouchbaseCollection("bucket", "scope", "hotels");
                 b.Property(h => h.Id).ValueGeneratedNever();
                 b.ComplexProperty(h => h.Address, a => a.ComplexProperty(x => x.Country));
-                b.ComplexProperty(h => h.Geo, g => g.ToJson("geo"));
+                b.ComplexProperty(h => h.Geo, g =>
+                {
+                    g.ToJson("geo");
+                    g.Property(x => x.Lon).HasColumnName("lng");
+                });
                 b.ComplexProperty(h => h.Billing, a => a.ComplexProperty(x => x.Country));
                 b.ComplexCollection(h => h.Reviews);
             });
