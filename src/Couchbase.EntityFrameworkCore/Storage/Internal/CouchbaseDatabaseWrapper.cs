@@ -24,7 +24,6 @@ public class CouchbaseDatabaseWrapper : Database
 {
     private readonly ICouchbaseClientWrapper _couchbaseClient;
     private readonly IRelationalConnection _relationalConnection;
-    private readonly JsonNamingPolicy? _fieldNamingPolicy;
     private readonly CouchbaseDocumentKeyFormat _documentKeyFormat;
     private readonly char _documentKeyDelimiter;
     private readonly CouchbaseMutationStateTracker _mutationStateTracker;
@@ -41,7 +40,6 @@ public class CouchbaseDatabaseWrapper : Database
     {
         _couchbaseClient = couchbaseClient ?? throw new ArgumentNullException(nameof(couchbaseClient));
         _relationalConnection = relationalConnection ?? throw new ArgumentNullException(nameof(relationalConnection));
-        _fieldNamingPolicy = couchbaseDbContextOptionsBuilder.FieldNamingPolicy;
         _documentKeyFormat = couchbaseDbContextOptionsBuilder.DocumentKeyFormat;
         _documentKeyDelimiter = couchbaseDbContextOptionsBuilder.DocumentKeyDelimiter;
         _bucket = couchbaseDbContextOptionsBuilder.Bucket;

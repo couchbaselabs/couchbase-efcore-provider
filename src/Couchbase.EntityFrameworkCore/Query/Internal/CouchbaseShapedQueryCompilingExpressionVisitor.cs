@@ -243,7 +243,7 @@ public class CouchbaseShapedQueryCompilingExpressionVisitor : RelationalShapedQu
             // a distinct JSON key instead of both reading the same colliding key.  The SQL
             // generator derives the same array from the same projection list, so the emitted
             // AS clauses and this array stay aligned.
-            var uniqueAliases = CouchbaseProjectionAliases.ComputeUnique(selectExpression.Projection, _couchbaseDbContextOptionsBuilder.FieldNamingPolicy);
+            var uniqueAliases = CouchbaseProjectionAliases.ComputeUnique(selectExpression.Projection);
             var projectionAliasesExpression = CreateStringArrayLiftableConstant(uniqueAliases, "projectionAliases");
 
             return Expression.Call(

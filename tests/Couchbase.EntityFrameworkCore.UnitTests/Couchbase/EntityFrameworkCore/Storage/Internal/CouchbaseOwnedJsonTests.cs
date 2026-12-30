@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Couchbase.EntityFrameworkCore.Extensions;
 using Couchbase.EntityFrameworkCore.Storage.Internal;
@@ -146,6 +147,36 @@ public class CouchbaseOwnedJsonTests
         Assert.True(sql.Contains("`b`.`Address`.`Country`.`Code`"), sql);
     }
 
+    [Fact]
+    public void FieldNamingPolicy_NamesEveryDocumentField()
+    {
+        using var ctx = CreateContext(JsonNamingPolicy.CamelCase);
+        var customer = NewCustomer();
+        ctx.Add(customer);
+
+        var doc = Hydrate(ctx, customer);
+        var sql = ctx.Set<Customer>().Where(c => c.Address!.Country.Code == "FR").ToQueryString();
+
+        Assert.Equal(["address", "contactMethods", "id", "name"], doc.Keys.Order());
+        Assert.Equal("FR", (string?)((JsonObject)doc["address"]!)["country"]!["code"]);
+        Assert.Equal("work", (string?)((JsonArray)doc["contactMethods"]!)[1]!["tags"]![0]!["name"]);
+        Assert.True(sql.Contains("`b`.`address`.`country`.`code`") && sql.Contains("`b`.`name`"), sql);
+    }
+
+    [Fact]
+    public void FieldNamingPolicy_KeepsExplicitNames()
+    {
+        using var ctx = CreateContext(JsonNamingPolicy.CamelCase, explicitNames: true);
+        var customer = NewCustomer();
+        ctx.Add(customer);
+
+        var doc = Hydrate(ctx, customer);
+
+        Assert.True(doc.ContainsKey("FullName"));
+        var address = Assert.IsType<JsonObject>(doc["home"]);
+        Assert.Equal("1 Main St", (string?)address["Street_Line"]);
+    }
+
     private static Customer NewCustomer() => new()
     {
         Id = 1,
@@ -180,15 +211,15 @@ public class CouchbaseOwnedJsonTests
         }
     }
 
-    private static CustomerContext CreateContext()
+    private static CustomerContext CreateContext(JsonNamingPolicy? policy = null, bool explicitNames = false)
     {
         var clusterOptions = new ClusterOptions()
             .WithConnectionString("couchbase://localhost")
             .WithPasswordAuthentication("Administrator", "password");
 
         var builder = new DbContextOptionsBuilder<CustomerContext>();
-        builder.UseCouchbaseProvider(clusterOptions);
-        return new CustomerContext(builder.Options);
+        builder.UseCouchbaseProvider(clusterOptions, o => o.FieldNamingPolicy = policy);
+        return new CustomerContext(builder.Options, explicitNames);
     }
 
     private class Customer
@@ -222,16 +253,40 @@ public class CouchbaseOwnedJsonTests
         public string Name { get; set; } = "";
     }
 
-    private class CustomerContext(DbContextOptions<CustomerContext> options) : DbContext(options)
+    private class CustomerContext(DbContextOptions<CustomerContext> options, bool explicitNames) : DbContext(options)
     {
         protected override void OnModelCreating(ModelBuilder modelBuilder)
             => modelBuilder.Entity<Customer>(b =>
             {
                 b.ToCouchbaseCollection("bucket", "scope", "customers");
                 b.Property(c => c.Id).ValueGeneratedNever();
-                b.OwnsOne(c => c.Address, a => a.OwnsOne(x => x.Country));
+                b.OwnsOne(c => c.Address, a =>
+                {
+                    a.OwnsOne(x => x.Country);
+                    if (explicitNames)
+                    {
+                        a.ToJson("home");
+                        a.Property(x => x.Street).HasJsonPropertyName("Street_Line");
+                    }
+                });
                 b.OwnsMany(c => c.ContactMethods, m => m.OwnsMany(x => x.Tags));
+                if (explicitNames)
+                {
+                    b.Property(c => c.Name).HasColumnName("FullName");
+                }
             });
+
+        // The model differs by option, so each combination needs its own cached model.
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.ReplaceService<Microsoft.EntityFrameworkCore.Infrastructure.IModelCacheKeyFactory, KeyFactory>();
+
+        private sealed class KeyFactory : Microsoft.EntityFrameworkCore.Infrastructure.IModelCacheKeyFactory
+        {
+            public object Create(DbContext context, bool designTime)
+                => (context.GetType(), ((CustomerContext)context).ExplicitNames, designTime);
+        }
+
+        public bool ExplicitNames { get; } = explicitNames;
     }
 }
 

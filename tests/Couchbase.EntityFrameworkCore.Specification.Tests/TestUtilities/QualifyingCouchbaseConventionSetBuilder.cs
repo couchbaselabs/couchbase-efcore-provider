@@ -1,6 +1,7 @@
 using Couchbase.EntityFrameworkCore.Metadata;
 using Couchbase.EntityFrameworkCore.Metadata.Conventions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Metadata.Conventions;
 using Microsoft.EntityFrameworkCore.Metadata.Conventions.Infrastructure;
@@ -15,8 +16,9 @@ namespace Couchbase.EntityFrameworkCore.SpecificationTests.TestUtilities;
 public class QualifyingCouchbaseConventionSetBuilder(
     ProviderConventionSetBuilderDependencies dependencies,
     RelationalConventionSetBuilderDependencies relationalDependencies,
+    IDbContextOptions contextOptions,
     string bucket,
-    string scope) : CouchbaseConventionSetBuilder(dependencies, relationalDependencies)
+    string scope) : CouchbaseConventionSetBuilder(dependencies, relationalDependencies, contextOptions)
 {
     public override ConventionSet CreateConventionSet()
     {

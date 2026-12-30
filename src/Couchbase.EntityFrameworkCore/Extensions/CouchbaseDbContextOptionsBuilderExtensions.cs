@@ -53,9 +53,10 @@ public static class CouchbaseDbContextOptionsBuilderExtensions
     }
     
     /// <summary>
-    /// Sets the naming policy used to convert CLR navigation names to JSON field names for
-    /// embedded OwnsMany collections. Defaults to <see cref="JsonNamingPolicy.CamelCase"/>.
-    /// Pass <c>null</c> to use the CLR name verbatim.
+    /// Sets the naming policy applied to every document field name (see
+    /// <see cref="ICouchbaseDbContextOptionsBuilder.FieldNamingPolicy"/>), for example
+    /// <see cref="JsonNamingPolicy.CamelCase"/>. Pass <c>null</c> (the default) to use the EF Core
+    /// property and navigation names.
     /// </summary>
     public static CouchbaseDbContextOptionsBuilder UseFieldNamingPolicy(
         this CouchbaseDbContextOptionsBuilder builder,

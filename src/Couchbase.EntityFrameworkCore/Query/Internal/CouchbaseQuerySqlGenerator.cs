@@ -28,15 +28,13 @@ namespace Couchbase.EntityFrameworkCore.Query.Internal;
 public class CouchbaseQuerySqlGenerator : QuerySqlGenerator
 {
     private readonly ConcurrentDictionary<string, CouchbaseKeyspace> _tableNameCache = new();
-    private readonly System.Text.Json.JsonNamingPolicy? _fieldNamingPolicy;
 
     // Set by VisitScalarSubquery for the SELECT it is about to render, and cleared by that
     // SELECT, so a scalar subquery projects its bare value (SELECT RAW) and nested SELECTs do not.
     private bool _rawProjectionForNextSelect;
 
-    public CouchbaseQuerySqlGenerator(QuerySqlGeneratorDependencies dependencies, System.Text.Json.JsonNamingPolicy? fieldNamingPolicy = null) : base(dependencies)
+    public CouchbaseQuerySqlGenerator(QuerySqlGeneratorDependencies dependencies) : base(dependencies)
     {
-        _fieldNamingPolicy = fieldNamingPolicy;
     }
 
     /// <inheritdoc />
@@ -361,7 +359,7 @@ public class CouchbaseQuerySqlGenerator : QuerySqlGenerator
                     // the principal and dependent both expose `rating` / `blogId`) would collide on
                     // a single key. Emit a unique alias for every colliding projection, aligned
                     // with the alias array built in CouchbaseShapedQueryCompilingExpressionVisitor.
-                    var uniqueAliases = CouchbaseProjectionAliases.ComputeUnique(selectExpression.Projection, _fieldNamingPolicy);
+                    var uniqueAliases = CouchbaseProjectionAliases.ComputeUnique(selectExpression.Projection);
                     var emitted = new List<(ProjectionExpression Projection, string Alias)>();
                     for (var i = 0; i < selectExpression.Projection.Count; i++)
                     {
@@ -390,7 +388,7 @@ public class CouchbaseQuerySqlGenerator : QuerySqlGenerator
                         // JSON container stored under a different field name, which N1QL's own
                         // implicit naming cannot key correctly -- see
                         // CouchbaseProjectionAliases.NeedsExplicitAlias).
-                        if (e.Alias != CouchbaseProjectionAliases.EffectiveAlias(e.Projection, _fieldNamingPolicy)
+                        if (e.Alias != CouchbaseProjectionAliases.EffectiveAlias(e.Projection)
                             || CouchbaseProjectionAliases.NeedsExplicitAlias(e.Projection))
                         {
                             Visit(e.Projection.Expression);

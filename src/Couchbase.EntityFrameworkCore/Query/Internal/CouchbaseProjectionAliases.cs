@@ -52,7 +52,7 @@ internal static class CouchbaseProjectionAliases
     /// still the property's own name (e.g. <c>"DocId"</c>) -- see <see cref="NeedsExplicitAlias"/>
     /// for why such a projection can never rely on N1QL's own implicit naming to produce that key.
     /// </summary>
-    public static string EffectiveAlias(ProjectionExpression projection, JsonNamingPolicy? fieldNamingPolicy = null)
+    public static string EffectiveAlias(ProjectionExpression projection)
     {
         if (projection.Alias != string.Empty)
         {
@@ -102,12 +102,12 @@ internal static class CouchbaseProjectionAliases
     /// subquery) is named <see cref="UnnamedProjectionAlias"/>: without an alias the server names
     /// it <c>$1</c>, and the reader, which looks it up by alias, would read null.
     /// </remarks>
-    public static string[] ComputeUnique(IReadOnlyList<ProjectionExpression> projections, JsonNamingPolicy? fieldNamingPolicy = null)
+    public static string[] ComputeUnique(IReadOnlyList<ProjectionExpression> projections)
     {
         var names = new string[projections.Count];
         for (var i = 0; i < projections.Count; i++)
         {
-            var alias = EffectiveAlias(projections[i], fieldNamingPolicy);
+            var alias = EffectiveAlias(projections[i]);
             names[i] = alias.Length == 0 ? UnnamedProjectionAlias : alias;
         }
 

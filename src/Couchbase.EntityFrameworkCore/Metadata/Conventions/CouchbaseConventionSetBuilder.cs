@@ -1,4 +1,7 @@
+using System.Text.Json;
+using Couchbase.EntityFrameworkCore.Infrastructure.Internal;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata.Conventions;
 using Microsoft.EntityFrameworkCore.Metadata.Conventions.Infrastructure;
 
@@ -6,10 +9,14 @@ namespace Couchbase.EntityFrameworkCore.Metadata.Conventions;
 
 public class CouchbaseConventionSetBuilder : RelationalConventionSetBuilder
 {
-    public CouchbaseConventionSetBuilder(ProviderConventionSetBuilderDependencies dependencies, RelationalConventionSetBuilderDependencies relationalDependencies) 
+    private readonly JsonNamingPolicy? _fieldNamingPolicy;
+
+    public CouchbaseConventionSetBuilder(
+        ProviderConventionSetBuilderDependencies dependencies,
+        RelationalConventionSetBuilderDependencies relationalDependencies,
+        IDbContextOptions contextOptions)
         : base(dependencies, relationalDependencies)
-    {
-    }
+        => _fieldNamingPolicy = contextOptions.FindExtension<CouchbaseOptionsExtension>()?.CouchbaseDbContextOptionsBuilder?.FieldNamingPolicy;
 
     public override ConventionSet CreateConventionSet()
     {
@@ -24,6 +31,14 @@ public class CouchbaseConventionSetBuilder : RelationalConventionSetBuilder
         conventionSet.Add(new DateTimeFormatConvention(Dependencies));
         conventionSet.Add(new UnixMillisDateTimeConvention(Dependencies));
         conventionSet.Add(new CouchbaseMetaConvention(Dependencies));
+        if (_fieldNamingPolicy != null)
+        {
+            // Before CouchbaseJsonMappingConvention finalizes, so that the container names it
+            // separates for TPH siblings, and the column names it moves into JSON, are the
+            // policy's.
+            conventionSet.Add(new CouchbaseFieldNamingConvention(_fieldNamingPolicy));
+        }
+
         conventionSet.Add(new CouchbaseJsonMappingConvention());
         return conventionSet;
     }

@@ -41,6 +41,7 @@ public class CouchbaseTestStoreFactory : ITestStoreFactory
         serviceCollection.AddScoped<IProviderConventionSetBuilder>(sp => new QualifyingCouchbaseConventionSetBuilder(
             sp.GetRequiredService<ProviderConventionSetBuilderDependencies>(),
             sp.GetRequiredService<RelationalConventionSetBuilderDependencies>(),
+            sp.GetRequiredService<Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptions>(),
             CouchbaseTestEnvironment.Bucket,
             scope));
         extension.ApplyServices(serviceCollection);

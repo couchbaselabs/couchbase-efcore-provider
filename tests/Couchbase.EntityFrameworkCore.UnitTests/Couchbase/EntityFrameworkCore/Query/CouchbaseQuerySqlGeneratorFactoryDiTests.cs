@@ -50,10 +50,10 @@ public class CouchbaseQuerySqlGeneratorFactoryDiTests
     }
 
     [Theory]
-    [InlineData(null)]
-    [InlineData("CamelCase")]
-    [InlineData("SnakeCaseLower")]
-    public void QueryCompiles_RegardlessOfConfiguredFieldNamingPolicy(string? policyName)
+    [InlineData(null, "Title")]
+    [InlineData("CamelCase", "title")]
+    [InlineData("SnakeCaseLower", "title")]
+    public void QueryCompiles_WithTheConfiguredFieldNamingPolicy(string? policyName, string titleField)
     {
         JsonNamingPolicy? policy = policyName switch
         {
@@ -66,14 +66,15 @@ public class CouchbaseQuerySqlGeneratorFactoryDiTests
 
         var sql = ctx.Posts.Where(p => p.Title == "x").ToQueryString();
 
-        Assert.Contains("`b`.`Title` = 'x'", sql);
+        // The policy names the document's fields in the model, so the query reads them by those names.
+        Assert.Contains($"`b`.`{titleField}` = 'x'", sql);
     }
 
     /// <summary>
     /// EF Core builds its own internal service provider with <c>ValidateScopes</c>/
     /// <c>ValidateOnBuild</c> both off (<c>ServiceProviderCache.BuildServiceProvider</c> calls the
     /// parameterless <c>services.BuildServiceProvider()</c>), so exercising a query through a
-    /// normal <see cref="DbContext"/> — as <see cref="QueryCompiles_RegardlessOfConfiguredFieldNamingPolicy"/>
+    /// normal <see cref="DbContext"/> — as <see cref="QueryCompiles_WithTheConfiguredFieldNamingPolicy"/>
     /// does — would silently succeed even if the captive-dependency bug were reintroduced; a real
     /// captive-dependency exception only surfaces under explicit scope validation. This test builds
     /// the exact same registrations
