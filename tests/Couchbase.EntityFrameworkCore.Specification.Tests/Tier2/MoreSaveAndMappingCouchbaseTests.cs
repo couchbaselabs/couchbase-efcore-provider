@@ -359,7 +359,9 @@ public class NonSharedModelUpdatesCouchbaseTest(NonSharedFixture fixture)
 {
     protected override string StoreName => "NonSharedModelUpdatesTest";
 
-    protected override ITestStoreFactory TestStoreFactory => SqlLoggingCouchbaseTestStoreFactory.ForStore(StoreName);
+    // The tests join each context to one transaction (DatabaseFacade.UseTransaction). The relational
+    // test store shares one CouchbaseConnection between contexts, which is what makes that work.
+    protected override ITestStoreFactory TestStoreFactory => CouchbaseRelationalTestStoreFactory.ForStore(StoreName);
 }
 
 public class NonSharedModelBulkUpdatesCouchbaseTest(NonSharedFixture fixture)
@@ -367,7 +369,9 @@ public class NonSharedModelBulkUpdatesCouchbaseTest(NonSharedFixture fixture)
 {
     protected override string StoreName => "NonSharedModelBulkUpdatesTest";
 
-    protected override ITestStoreFactory TestStoreFactory => SqlLoggingCouchbaseTestStoreFactory.ForStore(StoreName);
+    // The tests join each context to one transaction (DatabaseFacade.UseTransaction). The relational
+    // test store shares one CouchbaseConnection between contexts, which is what makes that work.
+    protected override ITestStoreFactory TestStoreFactory => CouchbaseRelationalTestStoreFactory.ForStore(StoreName);
 }
 
 // ---------- HasData seeding through EnsureCreated ----------
@@ -421,6 +425,59 @@ public class CommandInterceptionCouchbaseTest(CommandInterceptionCouchbaseTest.I
     : CommandInterceptionCouchbaseTestBase(fixture), IClassFixture<CommandInterceptionCouchbaseTest.InterceptionCouchbaseFixture>
 {
     public class InterceptionCouchbaseFixture : InterceptionCouchbaseFixtureBase;
+
+    // Features Couchbase or the provider does not have (see NotSupported).
+    [ConditionalTheory(Skip = NotSupported.QueryCommands), InlineData(false, false), InlineData(true, false), InlineData(false, true), InlineData(true, true)]
+    public override Task<string> Intercept_CommandInitialized_to_mutate_query_command(bool async, bool inject)
+        => base.Intercept_CommandInitialized_to_mutate_query_command(async, inject);
+
+    [ConditionalTheory(Skip = NotSupported.QueryCommands), InlineData(false, false), InlineData(true, false), InlineData(false, true), InlineData(true, true)]
+    public override Task<string> Intercept_query_passively(bool async, bool inject)
+        => base.Intercept_query_passively(async, inject);
+
+    [ConditionalTheory(Skip = NotSupported.QueryCommands), InlineData(false, false), InlineData(true, false), InlineData(false, true), InlineData(true, true)]
+    public override Task<string> Intercept_query_to_call_DataReader_NextResult(bool async, bool inject)
+        => base.Intercept_query_to_call_DataReader_NextResult(async, inject);
+
+    [ConditionalTheory(Skip = NotSupported.QueryCommands), InlineData(false, false), InlineData(true, false), InlineData(false, true), InlineData(true, true)]
+    public override Task<string> Intercept_query_to_mutate_command(bool async, bool inject)
+        => base.Intercept_query_to_mutate_command(async, inject);
+
+    [ConditionalTheory(Skip = NotSupported.QueryCommands), InlineData(false, false), InlineData(true, false), InlineData(false, true), InlineData(true, true)]
+    public override Task<string> Intercept_query_to_replace_execution(bool async, bool inject)
+        => base.Intercept_query_to_replace_execution(async, inject);
+
+    [ConditionalTheory(Skip = NotSupported.QueryCommands), InlineData(false, false), InlineData(true, false), InlineData(false, true), InlineData(true, true)]
+    public override Task<string> Intercept_query_to_replace_result(bool async, bool inject)
+        => base.Intercept_query_to_replace_result(async, inject);
+
+    [ConditionalTheory(Skip = NotSupported.QueryCommands), InlineData(false, false), InlineData(true, false), InlineData(false, true), InlineData(true, true)]
+    public override Task<string> Intercept_query_to_suppress_close_of_reader(bool async, bool inject)
+        => base.Intercept_query_to_suppress_close_of_reader(async, inject);
+
+    [ConditionalTheory(Skip = NotSupported.QueryCommands), InlineData(false, false), InlineData(true, false), InlineData(false, true), InlineData(true, true)]
+    public override Task Intercept_query_to_suppress_command_creation(bool async, bool inject)
+        => base.Intercept_query_to_suppress_command_creation(async, inject);
+
+    [ConditionalTheory(Skip = NotSupported.QueryCommands), InlineData(false, false), InlineData(true, false), InlineData(false, true), InlineData(true, true)]
+    public override Task<string> Intercept_query_to_suppress_execution(bool async, bool inject)
+        => base.Intercept_query_to_suppress_execution(async, inject);
+
+    [ConditionalTheory(Skip = NotSupported.QueryCommands), InlineData(false, false), InlineData(true, false), InlineData(false, true), InlineData(true, true)]
+    public override Task Intercept_query_to_throw(bool async, bool inject)
+        => base.Intercept_query_to_throw(async, inject);
+
+    [ConditionalTheory(Skip = NotSupported.QueryCommands), InlineData(false), InlineData(true)]
+    public override Task Intercept_query_with_explicitly_composed_app_interceptor(bool async)
+        => base.Intercept_query_with_explicitly_composed_app_interceptor(async);
+
+    [ConditionalTheory(Skip = NotSupported.QueryCommands), InlineData(false), InlineData(true)]
+    public override Task Intercept_query_with_one_app_and_one_injected_interceptor(bool async)
+        => base.Intercept_query_with_one_app_and_one_injected_interceptor(async);
+
+    [ConditionalTheory(Skip = NotSupported.QueryCommands), InlineData(false), InlineData(true)]
+    public override Task Intercept_query_with_two_injected_interceptors(bool async)
+        => base.Intercept_query_with_two_injected_interceptors(async);
 }
 
 public abstract class QueryExpressionInterceptionCouchbaseTestBase(QueryExpressionInterceptionCouchbaseTestBase.InterceptionCouchbaseFixtureBase fixture)

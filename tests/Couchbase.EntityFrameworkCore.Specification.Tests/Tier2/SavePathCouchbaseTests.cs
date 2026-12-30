@@ -2,6 +2,7 @@ using Couchbase.EntityFrameworkCore.SpecificationTests.Infrastructure;
 using Couchbase.EntityFrameworkCore.SpecificationTests.Query;
 using Couchbase.EntityFrameworkCore.SpecificationTests.TestUtilities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -52,6 +53,59 @@ public class GraphUpdatesCouchbaseTest(GraphUpdatesCouchbaseTest.GraphUpdatesCou
             CouchbaseSpecModel.Apply(modelBuilder, context);
         }
     }
+
+    // Features Couchbase or the provider does not have (see NotSupported).
+    [ConditionalTheory(Skip = NotSupported.StoreConstraints), InlineData(CascadeTiming.OnSaveChanges, CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.OnSaveChanges, CascadeTiming.Immediate), InlineData(CascadeTiming.OnSaveChanges, CascadeTiming.Never), InlineData(CascadeTiming.Immediate, CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.Immediate, CascadeTiming.Immediate), InlineData(CascadeTiming.Immediate, CascadeTiming.Never), InlineData(CascadeTiming.Never, CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.Never, CascadeTiming.Immediate), InlineData(CascadeTiming.Never, CascadeTiming.Never), InlineData(null, null)]
+    public override Task Optional_many_to_one_dependents_are_orphaned_in_store(CascadeTiming? cascadeDeleteTiming, CascadeTiming? deleteOrphansTiming)
+        => base.Optional_many_to_one_dependents_are_orphaned_in_store(cascadeDeleteTiming, deleteOrphansTiming);
+
+    [ConditionalTheory(Skip = NotSupported.StoreConstraints), InlineData(CascadeTiming.OnSaveChanges, CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.OnSaveChanges, CascadeTiming.Immediate), InlineData(CascadeTiming.OnSaveChanges, CascadeTiming.Never), InlineData(CascadeTiming.Immediate, CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.Immediate, CascadeTiming.Immediate), InlineData(CascadeTiming.Immediate, CascadeTiming.Never), InlineData(CascadeTiming.Never, CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.Never, CascadeTiming.Immediate), InlineData(CascadeTiming.Never, CascadeTiming.Never), InlineData(null, null)]
+    public override Task Optional_many_to_one_dependents_with_alternate_key_are_orphaned_in_store(CascadeTiming? cascadeDeleteTiming, CascadeTiming? deleteOrphansTiming)
+        => base.Optional_many_to_one_dependents_with_alternate_key_are_orphaned_in_store(cascadeDeleteTiming, deleteOrphansTiming);
+
+    [ConditionalTheory(Skip = NotSupported.StoreConstraints), InlineData(CascadeTiming.OnSaveChanges, CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.OnSaveChanges, CascadeTiming.Immediate), InlineData(CascadeTiming.OnSaveChanges, CascadeTiming.Never), InlineData(CascadeTiming.Immediate, CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.Immediate, CascadeTiming.Immediate), InlineData(CascadeTiming.Immediate, CascadeTiming.Never), InlineData(CascadeTiming.Never, CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.Never, CascadeTiming.Immediate), InlineData(CascadeTiming.Never, CascadeTiming.Never), InlineData(null, null)]
+    public override Task Optional_one_to_one_are_orphaned_in_store(CascadeTiming? cascadeDeleteTiming, CascadeTiming? deleteOrphansTiming)
+        => base.Optional_one_to_one_are_orphaned_in_store(cascadeDeleteTiming, deleteOrphansTiming);
+
+    [ConditionalTheory(Skip = NotSupported.StoreConstraints), InlineData(CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.Immediate), InlineData(CascadeTiming.Never), InlineData(null)]
+    public override Task Optional_one_to_one_relationships_are_one_to_one(CascadeTiming? deleteOrphansTiming)
+        => base.Optional_one_to_one_relationships_are_one_to_one(deleteOrphansTiming);
+
+    [ConditionalTheory(Skip = NotSupported.StoreConstraints), InlineData(CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.Immediate), InlineData(CascadeTiming.Never), InlineData(null)]
+    public override Task Optional_one_to_one_with_AK_relationships_are_one_to_one(CascadeTiming? deleteOrphansTiming)
+        => base.Optional_one_to_one_with_AK_relationships_are_one_to_one(deleteOrphansTiming);
+
+    [ConditionalTheory(Skip = NotSupported.StoreConstraints), InlineData(CascadeTiming.OnSaveChanges, CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.OnSaveChanges, CascadeTiming.Immediate), InlineData(CascadeTiming.OnSaveChanges, CascadeTiming.Never), InlineData(CascadeTiming.Immediate, CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.Immediate, CascadeTiming.Immediate), InlineData(CascadeTiming.Immediate, CascadeTiming.Never), InlineData(CascadeTiming.Never, CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.Never, CascadeTiming.Immediate), InlineData(CascadeTiming.Never, CascadeTiming.Never), InlineData(null, null)]
+    public override Task Optional_one_to_one_with_alternate_key_are_orphaned_in_store(CascadeTiming? cascadeDeleteTiming, CascadeTiming? deleteOrphansTiming)
+        => base.Optional_one_to_one_with_alternate_key_are_orphaned_in_store(cascadeDeleteTiming, deleteOrphansTiming);
+
+    [ConditionalTheory(Skip = NotSupported.StoreConstraints), InlineData(CascadeTiming.OnSaveChanges, CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.OnSaveChanges, CascadeTiming.Immediate), InlineData(CascadeTiming.OnSaveChanges, CascadeTiming.Never), InlineData(CascadeTiming.Immediate, CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.Immediate, CascadeTiming.Immediate), InlineData(CascadeTiming.Immediate, CascadeTiming.Never), InlineData(CascadeTiming.Never, CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.Never, CascadeTiming.Immediate), InlineData(CascadeTiming.Never, CascadeTiming.Never), InlineData(null, null)]
+    public override Task Required_many_to_one_dependents_are_cascade_deleted_in_store(CascadeTiming? cascadeDeleteTiming, CascadeTiming? deleteOrphansTiming)
+        => base.Required_many_to_one_dependents_are_cascade_deleted_in_store(cascadeDeleteTiming, deleteOrphansTiming);
+
+    [ConditionalTheory(Skip = NotSupported.StoreConstraints), InlineData(CascadeTiming.OnSaveChanges, CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.OnSaveChanges, CascadeTiming.Immediate), InlineData(CascadeTiming.OnSaveChanges, CascadeTiming.Never), InlineData(CascadeTiming.Immediate, CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.Immediate, CascadeTiming.Immediate), InlineData(CascadeTiming.Immediate, CascadeTiming.Never), InlineData(CascadeTiming.Never, CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.Never, CascadeTiming.Immediate), InlineData(CascadeTiming.Never, CascadeTiming.Never), InlineData(null, null)]
+    public override Task Required_many_to_one_dependents_with_alternate_key_are_cascade_deleted_in_store(CascadeTiming? cascadeDeleteTiming, CascadeTiming? deleteOrphansTiming)
+        => base.Required_many_to_one_dependents_with_alternate_key_are_cascade_deleted_in_store(cascadeDeleteTiming, deleteOrphansTiming);
+
+    [ConditionalTheory(Skip = NotSupported.StoreConstraints), InlineData(CascadeTiming.OnSaveChanges, CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.OnSaveChanges, CascadeTiming.Immediate), InlineData(CascadeTiming.OnSaveChanges, CascadeTiming.Never), InlineData(CascadeTiming.Immediate, CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.Immediate, CascadeTiming.Immediate), InlineData(CascadeTiming.Immediate, CascadeTiming.Never), InlineData(CascadeTiming.Never, CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.Never, CascadeTiming.Immediate), InlineData(CascadeTiming.Never, CascadeTiming.Never), InlineData(null, null)]
+    public override Task Required_non_PK_one_to_one_are_cascade_deleted_in_store(CascadeTiming? cascadeDeleteTiming, CascadeTiming? deleteOrphansTiming)
+        => base.Required_non_PK_one_to_one_are_cascade_deleted_in_store(cascadeDeleteTiming, deleteOrphansTiming);
+
+    [ConditionalTheory(Skip = NotSupported.StoreConstraints), InlineData(CascadeTiming.OnSaveChanges, CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.OnSaveChanges, CascadeTiming.Immediate), InlineData(CascadeTiming.OnSaveChanges, CascadeTiming.Never), InlineData(CascadeTiming.Immediate, CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.Immediate, CascadeTiming.Immediate), InlineData(CascadeTiming.Immediate, CascadeTiming.Never), InlineData(CascadeTiming.Never, CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.Never, CascadeTiming.Immediate), InlineData(CascadeTiming.Never, CascadeTiming.Never), InlineData(null, null)]
+    public override Task Required_non_PK_one_to_one_with_alternate_key_are_cascade_deleted_in_store(CascadeTiming? cascadeDeleteTiming, CascadeTiming? deleteOrphansTiming)
+        => base.Required_non_PK_one_to_one_with_alternate_key_are_cascade_deleted_in_store(cascadeDeleteTiming, deleteOrphansTiming);
+
+    [ConditionalTheory(Skip = NotSupported.StoreConstraints), InlineData(CascadeTiming.OnSaveChanges, CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.OnSaveChanges, CascadeTiming.Immediate), InlineData(CascadeTiming.OnSaveChanges, CascadeTiming.Never), InlineData(CascadeTiming.Immediate, CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.Immediate, CascadeTiming.Immediate), InlineData(CascadeTiming.Immediate, CascadeTiming.Never), InlineData(CascadeTiming.Never, CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.Never, CascadeTiming.Immediate), InlineData(CascadeTiming.Never, CascadeTiming.Never), InlineData(null, null)]
+    public override Task Required_one_to_one_are_cascade_deleted_in_store(CascadeTiming? cascadeDeleteTiming, CascadeTiming? deleteOrphansTiming)
+        => base.Required_one_to_one_are_cascade_deleted_in_store(cascadeDeleteTiming, deleteOrphansTiming);
+
+    [ConditionalTheory(Skip = NotSupported.StoreConstraints), InlineData(CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.Immediate), InlineData(CascadeTiming.Never), InlineData(null)]
+    public override Task Required_one_to_one_with_AK_relationships_are_one_to_one(CascadeTiming? deleteOrphansTiming)
+        => base.Required_one_to_one_with_AK_relationships_are_one_to_one(deleteOrphansTiming);
+
+    [ConditionalTheory(Skip = NotSupported.StoreConstraints), InlineData(CascadeTiming.OnSaveChanges, CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.OnSaveChanges, CascadeTiming.Immediate), InlineData(CascadeTiming.OnSaveChanges, CascadeTiming.Never), InlineData(CascadeTiming.Immediate, CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.Immediate, CascadeTiming.Immediate), InlineData(CascadeTiming.Immediate, CascadeTiming.Never), InlineData(CascadeTiming.Never, CascadeTiming.OnSaveChanges), InlineData(CascadeTiming.Never, CascadeTiming.Immediate), InlineData(CascadeTiming.Never, CascadeTiming.Never), InlineData(null, null)]
+    public override Task Required_one_to_one_with_alternate_key_are_cascade_deleted_in_store(CascadeTiming? cascadeDeleteTiming, CascadeTiming? deleteOrphansTiming)
+        => base.Required_one_to_one_with_alternate_key_are_cascade_deleted_in_store(cascadeDeleteTiming, deleteOrphansTiming);
 }
 
 // ---------- Complex types change tracking ----------
@@ -150,6 +204,83 @@ public class StoreValueGenerationCouchbaseTest(StoreValueGenerationCouchbaseTest
             CouchbaseSpecModel.Apply(modelBuilder, context);
         }
     }
+
+    // Features Couchbase or the provider does not have (see NotSupported).
+    [ConditionalTheory(Skip = NotSupported.SaveCommands), MemberData(nameof(IsAsyncData))]
+    public override Task Add_Add_with_different_entity_types_and_all_generated_values(bool async)
+        => base.Add_Add_with_different_entity_types_and_all_generated_values(async);
+
+    [ConditionalTheory(Skip = NotSupported.SaveCommands), MemberData(nameof(IsAsyncData))]
+    public override Task Add_Add_with_different_entity_types_and_generated_values(bool async)
+        => base.Add_Add_with_different_entity_types_and_generated_values(async);
+
+    [ConditionalTheory(Skip = NotSupported.SaveCommands), MemberData(nameof(IsAsyncData))]
+    public override Task Add_Add_with_different_entity_types_and_no_generated_values(bool async)
+        => base.Add_Add_with_different_entity_types_and_no_generated_values(async);
+
+    [ConditionalTheory(Skip = NotSupported.SaveCommands), MemberData(nameof(IsAsyncData))]
+    public override Task Add_Add_with_same_entity_type_and_all_generated_values(bool async)
+        => base.Add_Add_with_same_entity_type_and_all_generated_values(async);
+
+    [ConditionalTheory(Skip = NotSupported.SaveCommands), MemberData(nameof(IsAsyncData))]
+    public override Task Add_Add_with_same_entity_type_and_generated_values(bool async)
+        => base.Add_Add_with_same_entity_type_and_generated_values(async);
+
+    [ConditionalTheory(Skip = NotSupported.SaveCommands), MemberData(nameof(IsAsyncData))]
+    public override Task Add_Add_with_same_entity_type_and_no_generated_values(bool async)
+        => base.Add_Add_with_same_entity_type_and_no_generated_values(async);
+
+    [ConditionalTheory(Skip = NotSupported.SaveCommands), MemberData(nameof(IsAsyncData))]
+    public override Task Add_with_all_generated_values(bool async)
+        => base.Add_with_all_generated_values(async);
+
+    [ConditionalTheory(Skip = NotSupported.SaveCommands), MemberData(nameof(IsAsyncData))]
+    public override Task Add_with_generated_values(bool async)
+        => base.Add_with_generated_values(async);
+
+    [ConditionalTheory(Skip = NotSupported.SaveCommands), MemberData(nameof(IsAsyncData))]
+    public override Task Add_with_no_generated_values(bool async)
+        => base.Add_with_no_generated_values(async);
+
+    [ConditionalTheory(Skip = NotSupported.SaveCommands), MemberData(nameof(IsAsyncData))]
+    public override Task Delete(bool async)
+        => base.Delete(async);
+
+    [ConditionalTheory(Skip = NotSupported.SaveCommands), MemberData(nameof(IsAsyncData))]
+    public override Task Delete_Add_with_same_entity_types(bool async)
+        => base.Delete_Add_with_same_entity_types(async);
+
+    [ConditionalTheory(Skip = NotSupported.SaveCommands), MemberData(nameof(IsAsyncData))]
+    public override Task Delete_Delete_with_different_entity_types(bool async)
+        => base.Delete_Delete_with_different_entity_types(async);
+
+    [ConditionalTheory(Skip = NotSupported.SaveCommands), MemberData(nameof(IsAsyncData))]
+    public override Task Delete_Delete_with_same_entity_type(bool async)
+        => base.Delete_Delete_with_same_entity_type(async);
+
+    [ConditionalTheory(Skip = NotSupported.SaveCommands), MemberData(nameof(IsAsyncData))]
+    public override Task Modify_Modify_with_different_entity_types_and_generated_values(bool async)
+        => base.Modify_Modify_with_different_entity_types_and_generated_values(async);
+
+    [ConditionalTheory(Skip = NotSupported.SaveCommands), MemberData(nameof(IsAsyncData))]
+    public override Task Modify_Modify_with_different_entity_types_and_no_generated_values(bool async)
+        => base.Modify_Modify_with_different_entity_types_and_no_generated_values(async);
+
+    [ConditionalTheory(Skip = NotSupported.SaveCommands), MemberData(nameof(IsAsyncData))]
+    public override Task Modify_Modify_with_same_entity_type_and_generated_values(bool async)
+        => base.Modify_Modify_with_same_entity_type_and_generated_values(async);
+
+    [ConditionalTheory(Skip = NotSupported.SaveCommands), MemberData(nameof(IsAsyncData))]
+    public override Task Modify_Modify_with_same_entity_type_and_no_generated_values(bool async)
+        => base.Modify_Modify_with_same_entity_type_and_no_generated_values(async);
+
+    [ConditionalTheory(Skip = NotSupported.SaveCommands), MemberData(nameof(IsAsyncData))]
+    public override Task Modify_with_generated_values(bool async)
+        => base.Modify_with_generated_values(async);
+
+    [ConditionalTheory(Skip = NotSupported.SaveCommands), MemberData(nameof(IsAsyncData))]
+    public override Task Modify_with_no_generated_values(bool async)
+        => base.Modify_with_no_generated_values(async);
 }
 
 // ---------- Store-generated values (defaults, computed, identity, concurrency tokens) ----------
