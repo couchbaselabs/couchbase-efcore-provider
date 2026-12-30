@@ -154,8 +154,6 @@ public class CouchbaseWithScanConsistencyTests
             _ => throw new NotSupportedException(),
             readerColumns: null,
             projectionAliases: null,
-            ownedNavigationKeys: null,
-            ownedNavigationAliases: null,
             shaper: (_, _, _, _) => throw new NotSupportedException(),
             contextType: typeof(QueryHintContext),
             standAloneStateManager: false,

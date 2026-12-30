@@ -30,31 +30,6 @@ namespace Couchbase.EntityFrameworkCore.Query.Internal;
 internal static class CouchbaseProjectionAliases
 {
     /// <summary>
-    /// A stable, collision-free lookup key for an owned navigation, used to correlate a
-    /// navigation with its actual (possibly uniquified) N1QL result-row key — see
-    /// <see cref="Query.Internal.CouchbaseShapedQueryCompilingExpressionVisitor.AddOwnedNavigationColumnsToProjection"/>
-    /// and <see cref="Query.Internal.CouchbaseOwnedCollectionMaterializer"/>. Qualified by the
-    /// declaring entity type so two sibling TPH-derived types that happen to declare an owned
-    /// navigation with the same name (e.g. both a <c>Student</c> and a <c>Teacher</c> owning a
-    /// <c>Documents</c> collection) don't collide on this key even though their raw
-    /// <see cref="INavigation.Name"/> values are identical.
-    /// </summary>
-    public static string NavigationKey(INavigation navigation)
-        => navigation.DeclaringEntityType.ClrType.FullName + "." + navigation.Name;
-
-    /// <summary>
-    /// The JSON field name an owned-collection navigation is stored under, given the configured
-    /// <c>FieldNamingPolicy</c> — the raw CLR navigation name if no policy is configured (or the
-    /// policy leaves it unchanged), otherwise the policy-converted name (e.g. <c>"contactMethods"</c>
-    /// for a <c>ContactMethods</c> navigation under the default camelCase policy). Shared between
-    /// <see cref="Query.Internal.CouchbaseShapedQueryCompilingExpressionVisitor.AddOwnedNavigationColumnsToProjection"/>
-    /// (read-path projection) and <see cref="CouchbaseQuerySqlGenerator"/>'s <c>ANY...SATISFIES</c>
-    /// rendering for <c>.Any(predicate)</c> over an owned collection, so the two can never drift.
-    /// </summary>
-    public static string GetOwnedCollectionFieldName(INavigation navigation, JsonNamingPolicy? fieldNamingPolicy)
-        => fieldNamingPolicy?.ConvertName(navigation.Name) ?? navigation.Name;
-
-    /// <summary>
     /// The <see cref="CouchbaseMetaField"/> name (e.g. <c>"Cas"</c>) a column is sourced from via
     /// <c>[CouchbaseMeta]</c>/<c>HasCouchbaseMeta</c>, or <see langword="null"/> if it's a normal
     /// document field. <see cref="ColumnExpression.Column"/> exposes a live <see cref="IProperty"/>
@@ -76,14 +51,6 @@ internal static class CouchbaseProjectionAliases
     /// *desired* key (what the reader expects), which for a <c>META(alias).field</c> projection is
     /// still the property's own name (e.g. <c>"DocId"</c>) -- see <see cref="NeedsExplicitAlias"/>
     /// for why such a projection can never rely on N1QL's own implicit naming to produce that key.
-    /// <para>
-    /// A projection folded from indexer/<c>.ElementAt()</c> access over a depth-1 <c>OwnsMany</c>
-    /// navigation (<see cref="CouchbaseQuerySqlGenerator.TryResolveOwnedElementAt"/>) gets no
-    /// alias from EF Core at all (unlike a plain member access) -- resolved here as the accessed
-    /// property's own (policy-converted) name, matching exactly what
-    /// <see cref="CouchbaseQuerySqlGenerator"/> renders as the trailing <c>.propertyName</c>
-    /// segment of the native array subscript it emits for this shape.
-    /// </para>
     /// </summary>
     public static string EffectiveAlias(ProjectionExpression projection, JsonNamingPolicy? fieldNamingPolicy = null)
     {
@@ -105,12 +72,6 @@ internal static class CouchbaseProjectionAliases
             return container.Name;
         }
 
-        if (projection.Expression is ScalarSubqueryExpression { Subquery: var subquery }
-            && CouchbaseQuerySqlGenerator.TryResolveOwnedElementAt(subquery, out _, out _, out _, out var elementAtColumn))
-        {
-            return fieldNamingPolicy?.ConvertName(elementAtColumn.Name) ?? elementAtColumn.Name;
-        }
-
         return string.Empty;
     }
 
@@ -121,10 +82,7 @@ internal static class CouchbaseProjectionAliases
     /// function-call-based expression doesn't reliably (or ever, empirically) produce the
     /// property's own name (e.g. <c>META(d).id</c> does not implicitly come back keyed
     /// <c>"DocId"</c>, or even reliably <c>"id"</c>) the way a bare <c>alias.field</c> reference's
-    /// implicit name always matches its own column name. Also true for the owned-collection
-    /// indexer/<c>.ElementAt()</c> shape described on <see cref="EffectiveAlias"/> -- EF Core never
-    /// assigns that projection an alias of its own, so nothing here can rely on it matching N1QL's
-    /// implicit naming by coincidence; an explicit <c>AS</c> is emitted unconditionally instead.
+    /// implicit name always matches its own column name.
     /// </summary>
     public static bool NeedsExplicitAlias(ProjectionExpression projection)
         => (projection.Expression is ColumnExpression c && GetMetaField(c) != null)
@@ -132,9 +90,7 @@ internal static class CouchbaseProjectionAliases
             // CouchbaseJsonFieldNames): N1QL names it after the field, the reader looks for the column.
             || (projection.Expression is ColumnExpression renamed && CouchbaseJsonFieldNames.FindRenamedField(renamed) != null)
             || (projection.Expression is JsonScalarExpression { Path.Count: 0, Json: ColumnExpression container }
-                && CouchbaseJsonFieldNames.FindRenamedField(container) != null)
-            || (projection.Expression is ScalarSubqueryExpression { Subquery: var subquery }
-                && CouchbaseQuerySqlGenerator.TryResolveOwnedElementAt(subquery, out _, out _, out _, out _));
+                && CouchbaseJsonFieldNames.FindRenamedField(container) != null);
 
     /// <summary>
     /// Computes a collision-free alias for every projection, in projection order.  The first

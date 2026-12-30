@@ -69,8 +69,6 @@ public class CouchbaseDbContextOptionsBuilder : ICouchbaseDbContextOptionsBuilde
 
     public string GoDateTimeFormat => _goDateTimeFormat;
 
-    public JsonSerializerOptions? SerializerOptions { get; set; }
-
     public CouchbaseDocumentKeyFormat DocumentKeyFormat { get; set; } = CouchbaseDocumentKeyFormat.V2;
 
     private char _documentKeyDelimiter = '_';
@@ -230,15 +228,6 @@ public interface ICouchbaseDbContextOptionsBuilder
     /// <c>_</c> and this setting is ignored. Cannot be <c>\</c>, a control character or a surrogate character.
     /// </summary>
     public char DocumentKeyDelimiter { get; set; }
-
-    /// <summary>
-    /// <see cref="JsonSerializerOptions"/> used when deserializing scalar values inside
-    /// OwnsMany embedded collections. Defaults to <c>null</c>, which causes the provider to
-    /// use <c>JsonSerializerDefaults.Web</c> — the same defaults the Couchbase SDK applies.
-    /// Supply a custom instance to match a non-default serializer configured on the SDK
-    /// (e.g. custom converters, different enum handling, or a different naming policy).
-    /// </summary>
-    public JsonSerializerOptions? SerializerOptions { get; set; }
 
     /// <summary>
     /// The N1QL scan consistency applied to the N1QL queries the provider executes — LINQ

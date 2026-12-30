@@ -18,7 +18,7 @@ namespace Couchbase.EntityFrameworkCore.UnitTests.Couchbase.EntityFrameworkCore.
 /// (chiefly <c>CouchbaseDatabaseCreator</c>) read off the shared <c>ICouchbaseDbContextOptionsBuilder</c>
 /// singleton that lives inside the cached internal service provider: connection string, bucket,
 /// scope, service key, application container, <c>AutoCreateScopes</c>, <c>AutoCreateIndexes</c>,
-/// <c>ScanConsistency</c>, <c>FieldNamingPolicy</c>, and <c>SerializerOptions</c>. Two contexts
+/// <c>ScanConsistency</c>, and <c>FieldNamingPolicy</c> (which also shapes the model). Two contexts
 /// that differ only in one of these, but are otherwise "equivalent," must NOT share a provider —
 /// otherwise one of them silently runs with the other's setting instead of its own. (This is
 /// exactly the bug that motivated this test file's expansion: under concurrent test-suite load, a
@@ -230,46 +230,6 @@ public class CouchbaseOptionsExtensionInfoTests
 
         Assert.False(a.ShouldUseSameServiceProvider(b));
         Assert.NotEqual(a.GetServiceProviderHashCode(), b.GetServiceProviderHashCode());
-    }
-
-    [Fact]
-    public void DifferentSerializerOptions_DoesNotShareServiceProvider()
-    {
-        var aBuilder = new CouchbaseDbContextOptionsBuilder(new DbContextOptionsBuilder(), "couchbase://localhost")
-        {
-            Bucket = "bucketA", Scope = "scopeA", SerializerOptions = new JsonSerializerOptions()
-        };
-        var bBuilder = new CouchbaseDbContextOptionsBuilder(new DbContextOptionsBuilder(), "couchbase://localhost")
-        {
-            Bucket = "bucketA", Scope = "scopeA", SerializerOptions = new JsonSerializerOptions()
-        };
-
-        var a = new CouchbaseOptionsExtension(aBuilder).Info;
-        var b = new CouchbaseOptionsExtension(bBuilder).Info;
-
-        // Different instances, even if configured identically -- SerializerOptions has no value
-        // equality, so this is intentionally reference equality (see the property's own comment).
-        Assert.False(a.ShouldUseSameServiceProvider(b));
-    }
-
-    [Fact]
-    public void SameSerializerOptionsInstance_Shares_AndSameHashCode()
-    {
-        var serializerOptions = new JsonSerializerOptions();
-        var aBuilder = new CouchbaseDbContextOptionsBuilder(new DbContextOptionsBuilder(), "couchbase://localhost")
-        {
-            Bucket = "bucketA", Scope = "scopeA", SerializerOptions = serializerOptions
-        };
-        var bBuilder = new CouchbaseDbContextOptionsBuilder(new DbContextOptionsBuilder(), "couchbase://localhost")
-        {
-            Bucket = "bucketA", Scope = "scopeA", SerializerOptions = serializerOptions
-        };
-
-        var a = new CouchbaseOptionsExtension(aBuilder).Info;
-        var b = new CouchbaseOptionsExtension(bBuilder).Info;
-
-        Assert.True(a.ShouldUseSameServiceProvider(b));
-        Assert.Equal(a.GetServiceProviderHashCode(), b.GetServiceProviderHashCode());
     }
 
     [Fact]

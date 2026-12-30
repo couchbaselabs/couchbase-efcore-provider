@@ -105,8 +105,6 @@ public class CouchbaseSaveChangesInterceptor : SaveChangesInterceptor
 
         if (eventData.Context != null)
         {
-            MarkOwnersWithReplacedCollections(eventData.Context);
-
             if (IsTransactionActive(eventData.Context))
             {
                 CaptureEntityStates(eventData.Context);
@@ -122,8 +120,6 @@ public class CouchbaseSaveChangesInterceptor : SaveChangesInterceptor
     {
         if (eventData.Context != null)
         {
-            MarkOwnersWithReplacedCollections(eventData.Context);
-
             if (IsTransactionActive(eventData.Context))
             {
                 CaptureEntityStates(eventData.Context);
@@ -144,10 +140,6 @@ public class CouchbaseSaveChangesInterceptor : SaveChangesInterceptor
             {
                 CompleteBatch(eventData.Context);
             }
-
-            // Saved entities are accepted now (inside a transaction too) — refresh snapshots so
-            // later saves don't see a stale mismatch from the just-written state.
-            RefreshOwnedCollectionSnapshots(eventData.Context);
         }
 
         return await base.SavedChangesAsync(eventData, result, cancellationToken);
@@ -163,157 +155,10 @@ public class CouchbaseSaveChangesInterceptor : SaveChangesInterceptor
             {
                 CompleteBatch(eventData.Context);
             }
-
-            // Saved entities are accepted now (inside a transaction too) — refresh snapshots so
-            // later saves don't see a stale mismatch from the just-written state.
-            RefreshOwnedCollectionSnapshots(eventData.Context);
         }
 
         return base.SavedChanges(eventData, result);
     }
-
-    // For each tracked Unchanged/Detached root entity whose OwnsMany collection has changed
-    // (reference replaced, items added/removed, or item property mutated), mark it as Modified
-    // so EF Core includes it in GetEntriesToSave and our SaveChangesAsync rewrites the document.
-    // Also records the roots with an owned collection that this save writes (Added or Modified),
-    // for RefreshOwnedCollectionSnapshots: after the save, every saved entry is Unchanged.
-    //
-    // EF Core calls this interceptor before it detects changes, so detect them first (when the
-    // application has not turned that off) and then disable AutoDetectChanges for the loop so
-    // each Entries() call doesn't run a redundant second pass.
-    private static void MarkOwnersWithReplacedCollections(DbContext context)
-    {
-        var autoDetect = context.ChangeTracker.AutoDetectChangesEnabled;
-        if (autoDetect)
-        {
-            context.ChangeTracker.DetectChanges();
-        }
-
-        var roots = new List<EntityEntry>();
-        context.ChangeTracker.AutoDetectChangesEnabled = false;
-        try
-        {
-            foreach (var entry in context.ChangeTracker.Entries())
-            {
-                if (entry.Metadata.IsOwned()) continue;
-                var navigations = OwnedCollectionNavigations(entry.Metadata);
-                if (navigations.Count == 0) continue;
-
-                if (entry.State is EntityState.Unchanged or EntityState.Detached)
-                {
-                    MarkIfCollectionChanged(entry, navigations);
-                }
-
-                if (entry.State is EntityState.Added or EntityState.Modified)
-                {
-                    roots.Add(entry);
-                }
-            }
-        }
-        finally
-        {
-            context.ChangeTracker.AutoDetectChangesEnabled = autoDetect;
-        }
-
-        _contextStates.GetOrCreateValue(context).RootsToWrite = roots;
-    }
-
-    private static void MarkIfCollectionChanged(EntityEntry entry, IReadOnlyList<INavigation> navigations)
-    {
-        var owner = entry.Entity;
-        if (!OwnedCollectionSnapshot.OriginalRefs.TryGetValue(owner, out var origRefs)) return;
-
-        OwnedCollectionSnapshot.OriginalItems.TryGetValue(owner, out var origItems);
-
-        foreach (var nav in navigations)
-        {
-            if (!origRefs.TryGetValue(nav.Name, out var origRef)) continue;
-
-            var current = GetValue(nav, owner);
-
-            // Reference replaced (e.g. customer.ContactMethods = [])
-            if (!ReferenceEquals(origRef, current))
-            {
-                entry.State = EntityState.Modified;
-                return;
-            }
-
-            // Same reference — check item count and property values for in-place changes
-            // (.Add(), .Remove(), or scalar mutation on an existing item).
-            if (origItems != null
-                && origItems.TryGetValue(nav.Name, out var origItemSnapshots)
-                && HasCollectionChanged(current, nav, origItemSnapshots))
-            {
-                entry.State = EntityState.Modified;
-                return;
-            }
-        }
-    }
-
-    // Returns true when the current collection differs from the original item-value snapshot:
-    // count changed (Add / Remove) or any scalar property value changed (mutation).
-    private static bool HasCollectionChanged(
-        object? current,
-        INavigation nav,
-        IReadOnlyList<Dictionary<string, object?>> origItemSnapshots)
-    {
-        if (current is not IEnumerable collection) return false;
-
-        var itemProps = OwnedCollectionSnapshot.GetTrackedProperties(nav);
-
-        var currentItems = new List<object>();
-        foreach (var item in collection)
-            if (item != null) currentItems.Add(item);
-
-        if (currentItems.Count != origItemSnapshots.Count) return true;
-
-        for (var i = 0; i < currentItems.Count; i++)
-        {
-            var origSnapshot = origItemSnapshots[i];
-            foreach (var prop in itemProps)
-            {
-                var currentValue = GetValue(prop, currentItems[i]);
-                if (!origSnapshot.TryGetValue(prop.Name, out var origValue)) return true;
-                if (!OwnedCollectionSnapshot.GetComparer(prop).Equals(currentValue, origValue)) return true;
-            }
-        }
-
-        return false;
-    }
-
-    // After a successful save, record the collection reference and item values of the roots it wrote,
-    // so later saves compare with what is now stored. A root added in this context has no snapshot
-    // yet (the query path records one only for entities it reads), so one is created here. A root
-    // this save did not write keeps its snapshot, or has none.
-    private static void RefreshOwnedCollectionSnapshots(DbContext context)
-    {
-        if (!_contextStates.TryGetValue(context, out var state) || state.RootsToWrite is not { } roots) return;
-        state.RootsToWrite = null;
-
-        foreach (var entry in roots)
-        {
-            if (entry.State != EntityState.Unchanged) continue;
-            Snapshot.Record(entry.Entity, OwnedCollectionNavigations(entry.Metadata), isTracking: true);
-        }
-    }
-
-    private static readonly CouchbaseCollectionSnapshot Snapshot = new();
-
-    // The owned collections whose changes are detected: those the snapshot can read, through the
-    // property or, for a field-only navigation, the field. Cached per entity type; metadata is
-    // immutable.
-    private static IReadOnlyList<INavigation> OwnedCollectionNavigations(IEntityType entityType)
-        => _ownedCollectionsCache.GetOrAdd(entityType, static t => t.GetNavigations()
-            .Where(n => n.IsOwnedChild() && n.IsCollection && (n.PropertyInfo != null || n.FieldInfo != null))
-            .ToList());
-
-    private static readonly ConcurrentDictionary<IEntityType, IReadOnlyList<INavigation>> _ownedCollectionsCache = new();
-
-    // Reads a value the way CouchbaseCollectionSnapshot.Record does: the property, else the field.
-    private static object? GetValue(IPropertyBase property, object instance)
-        => property.PropertyInfo != null
-            ? property.PropertyInfo.GetValue(instance)
-            : property.FieldInfo?.GetValue(instance);
 
     private static bool IsTransactionActive(DbContext context)
     {
@@ -414,10 +259,6 @@ public class CouchbaseSaveChangesInterceptor : SaveChangesInterceptor
 
         // The SaveChanges currently in flight; becomes a Batch when it completes.
         public List<TrackedEntityState>? PendingBatch { get; set; }
-
-        // The roots with an owned collection that the SaveChanges in flight writes, set before it
-        // starts; their snapshots are refreshed when it completes.
-        public List<EntityEntry>? RootsToWrite { get; set; }
     }
 
     internal class TrackedEntityState
