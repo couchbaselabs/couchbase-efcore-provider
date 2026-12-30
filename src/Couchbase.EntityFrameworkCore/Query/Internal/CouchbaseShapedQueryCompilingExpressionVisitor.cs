@@ -190,7 +190,13 @@ public class CouchbaseShapedQueryCompilingExpressionVisitor : RelationalShapedQu
         }
         else
         {
-            var nonComposedFromSql = selectExpression.IsNonComposedFromSql();
+            // A FromSql query over an entity type is read like every other entity query: each column
+            // by its name in the model, through the provider's own reader, so the model (field
+            // names, value converters, shadow properties, complex and owned values) decides how the
+            // entity is materialized. Only a FromSql query into another type is deserialized
+            // directly into that type, with the cluster's serializer.
+            var nonComposedFromSql = selectExpression.IsNonComposedFromSql()
+                && QueryCompilationContext.Model.FindEntityType(shapedQueryExpression.ShaperExpression.Type) == null;
             var shaper = new ShaperProcessingExpressionVisitor(this, selectExpression, _tags, splitQuery, nonComposedFromSql)
                 .ProcessShaper(
                     shapedQueryExpression.ShaperExpression, out var relationalCommandResolver, out var readerColumns,

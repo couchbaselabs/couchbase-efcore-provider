@@ -10,15 +10,16 @@ using Newtonsoft.Json;
 namespace Couchbase.EntityFrameworkCode.IntegrationTests.Tests;
 
 /// <summary>
-/// The provider reads every query row through the cluster's serializer. A user may configure their
-/// own <see cref="ITypeSerializer"/> (for example one built on Newtonsoft.Json); the provider must
-/// still be able to save and read entities with it.
+/// A user may configure their own <see cref="ITypeSerializer"/>, for example one built on
+/// Newtonsoft.Json that camelCases field names like the SDK's DefaultSerializer. The provider reads
+/// and writes entity documents itself, from the model, so the serializer changes nothing about them:
+/// field names stay the model's, and complex and owned values are written as nested JSON.
 /// </summary>
 [Collection(CouchbaseTestingCollection.Name)]
 public class CustomSerializerTests(BloggingFixture fixture)
 {
     [Fact]
-    public async Task NewtonsoftBasedCustomSerializer_CanSaveAndReadEntities()
+    public async Task NewtonsoftBasedCustomSerializer_DoesNotChangeEntityDocuments()
     {
         var collectionName = "ser" + Guid.NewGuid().ToString("N");
         var serializer = new NewtonsoftTypeSerializer();
@@ -52,12 +53,16 @@ public class CustomSerializerTests(BloggingFixture fixture)
             await using (var writer = new SerializerDbContext(optionsBuilder.Options, collectionName))
             {
                 await writer.Database.EnsureCreatedAsync();
-                writer.Add(new SerializerEntity { Id = 1, Name = "custom", Count = 42, Created = new DateTime(2025, 1, 15, 10, 30, 0, DateTimeKind.Utc) });
+                writer.Add(new SerializerEntity
+                {
+                    Id = 1, Name = "custom", Count = 42, Created = new DateTime(2025, 1, 15, 10, 30, 0, DateTimeKind.Utc),
+                    Address = new SerializerAddress { City = "London" }
+                });
                 await writer.SaveChangesAsync();
             }
 
-            // The custom serializer is kept and used to write the document.
-            Assert.True(serializer.SerializeCalls > 0, "the configured serializer was never used to write a document");
+            // The provider wrote the document itself; the camelCasing serializer was not involved.
+            Assert.Equal(0, serializer.SerializeCalls);
 
             await using var reader = new SerializerDbContext(optionsBuilder.Options, collectionName);
             var loaded = await PollingHelper.PollForResultAsync(
@@ -71,6 +76,18 @@ public class CustomSerializerTests(BloggingFixture fixture)
             // Compare the instant: the exact value and Kind a DateTime comes back with is covered by
             // DateTimeKindRoundTripTests, not by this test about the serializer.
             Assert.Equal(new DateTime(2025, 1, 15, 10, 30, 0, DateTimeKind.Utc), loaded.Created.ToUniversalTime());
+            Assert.Equal("London", loaded.Address?.City);
+
+            // A FromSql query over the entity type is read through the model too, not deserialized by
+            // the custom serializer.
+            var keyspace = $"`{fixture.BucketName}`.`{fixture.ScopeName}`.`{collectionName}`";
+            var fromSql = await reader.Set<SerializerEntity>()
+                .FromSqlRaw($"SELECT s.* FROM {keyspace} AS s")
+                .AsNoTracking()
+                .ToListAsync();
+            var single = Assert.Single(fromSql);
+            Assert.Equal("custom", single.Name);
+            Assert.Equal("London", single.Address?.City);
         }
         finally
         {
@@ -100,21 +117,35 @@ public class CustomSerializerTests(BloggingFixture fixture)
         public string Name { get; set; } = string.Empty;
         public int Count { get; set; }
         public DateTime Created { get; set; }
+        public SerializerAddress? Address { get; set; }
+    }
+
+    public class SerializerAddress
+    {
+        public string City { get; set; } = string.Empty;
     }
 
     public class SerializerDbContext(DbContextOptions<SerializerDbContext> options, string collectionName)
         : DbContext(options)
     {
         protected override void OnModelCreating(ModelBuilder modelBuilder)
-            => modelBuilder.Entity<SerializerEntity>().ToCouchbaseCollection(this, collectionName);
+            => modelBuilder.Entity<SerializerEntity>(b =>
+            {
+                b.ToCouchbaseCollection(this, collectionName);
+                b.OwnsOne(e => e.Address);
+            });
     }
 
-    /// <summary>A minimal Newtonsoft.Json based serializer; deliberately not a DefaultSerializer.</summary>
+    /// <summary>
+    /// A minimal Newtonsoft.Json based serializer, deliberately not a DefaultSerializer (which the
+    /// provider replaces on a cluster it creates), that camelCases names as DefaultSerializer does.
+    /// </summary>
     private sealed class NewtonsoftTypeSerializer : ITypeSerializer
     {
         private readonly JsonSerializer _serializer = JsonSerializer.Create(new JsonSerializerSettings
         {
-            DateParseHandling = DateParseHandling.None
+            DateParseHandling = DateParseHandling.None,
+            ContractResolver = new Newtonsoft.Json.Serialization.CamelCasePropertyNamesContractResolver()
         });
 
         public T? Deserialize<T>(ReadOnlyMemory<byte> buffer)
