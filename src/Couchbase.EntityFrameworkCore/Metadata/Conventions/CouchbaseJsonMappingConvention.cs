@@ -77,6 +77,7 @@ public class CouchbaseJsonMappingConvention :
         {
             if (entityType.IsMappedToJson())
             {
+                RemoveContainersInsideJson(entityType);
                 MoveColumnNamesToJsonPropertyNames(entityType);
             }
 
@@ -161,6 +162,26 @@ public class CouchbaseJsonMappingConvention :
             if (navigation.ForeignKey.IsOwnership && !navigation.IsOnDependent)
             {
                 yield return navigation.TargetEntityType;
+            }
+        }
+    }
+
+    /// <summary>
+    /// A complex property of an owned type stored as JSON is a nested object of that JSON, not a
+    /// container of its own. <see cref="ProcessComplexPropertyAdded"/> makes it a container when the
+    /// owned type is not yet mapped to JSON at the time, which is common: complex properties are often
+    /// discovered (or configured through <c>ConfigureConventions</c>) before ownership is. A container
+    /// the application configured explicitly is kept.
+    /// </summary>
+    private static void RemoveContainersInsideJson(IConventionEntityType ownedType)
+    {
+        foreach (var complexProperty in ownedType.GetDeclaredComplexProperties())
+        {
+            var complexType = complexProperty.ComplexType;
+            if (complexType.FindAnnotation(RelationalAnnotationNames.ContainerColumnName) is { } container
+                && container.GetConfigurationSource() == ConfigurationSource.Convention)
+            {
+                complexType.RemoveAnnotation(RelationalAnnotationNames.ContainerColumnName);
             }
         }
     }
