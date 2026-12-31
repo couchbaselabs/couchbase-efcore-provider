@@ -54,6 +54,53 @@ public class IndexCreationTests(BloggingFixture fixture, ITestOutputHelper outpu
     }
 
     [Fact]
+    public async Task EnsureCreatedAsync_WithAutoCreateIndexes_CollectionHasDocuments_DoesNotTimeOut()
+    {
+        // Issue #206: the trial query that confirms the primary index is queryable failed on any
+        // collection holding a document, so a second EnsureCreatedAsync timed out after 60 seconds.
+        var collectionName = "idxfull" + Guid.NewGuid().ToString("N");
+
+        var optionsBuilder = new DbContextOptionsBuilder<NonEmptyCollectionDbContext>();
+        optionsBuilder.UseCouchbase(
+            new global::Couchbase.ClusterOptions()
+                .WithConnectionString(fixture.Host)
+                .WithPasswordAuthentication(fixture.Username, fixture.Password),
+            o =>
+            {
+                o.Bucket = fixture.BucketName;
+                o.Scope = fixture.ScopeName;
+                o.AutoCreateIndexes = true;
+            });
+        optionsBuilder.ConfigureWarnings(w => w.Ignore(CoreEventId.ManyServiceProvidersCreatedWarning));
+
+        try
+        {
+            await using (var context = new NonEmptyCollectionDbContext(optionsBuilder.Options, collectionName))
+            {
+                await context.Database.EnsureCreatedAsync();
+                context.Entities.Add(new NonEmptyCollectionEntity { Id = 1, Name = "first" });
+                await context.SaveChangesAsync();
+            }
+
+            await using (var context = new NonEmptyCollectionDbContext(optionsBuilder.Options, collectionName))
+            {
+                // Well under the provider's 60-second wait, so a regression fails here, not by
+                // running into it.
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                await context.Database.EnsureCreatedAsync(timeout.Token);
+                outputHelper.WriteLine($"Second EnsureCreatedAsync completed for {collectionName}");
+
+                var results = await context.Entities.ToListAsync();
+                Assert.Single(results);
+            }
+        }
+        finally
+        {
+            await DropCollectionAsync(collectionName);
+        }
+    }
+
+    [Fact]
     public async Task EnsureCreatedAsync_WithoutAutoCreateIndexes_DoesNotCreatePrimaryIndex()
     {
         var collectionName = "idxoff" + Guid.NewGuid().ToString("N");
@@ -423,6 +470,26 @@ public class IndexCreationTests(BloggingFixture fixture, ITestOutputHelper outpu
         {
             base.OnModelCreating(modelBuilder);
             modelBuilder.Entity<IndexCreationEntity>().ToCouchbaseCollection(this, collectionName);
+        }
+    }
+
+    public class NonEmptyCollectionEntity
+    {
+        public long Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+    }
+
+    // Its own DbContext type, so EF Core's per-type model cache doesn't reuse another test's
+    // collection name (see the comment on NoIndexDbContext).
+    public class NonEmptyCollectionDbContext(DbContextOptions<NonEmptyCollectionDbContext> options, string collectionName)
+        : DbContext(options)
+    {
+        public DbSet<NonEmptyCollectionEntity> Entities { get; set; } = null!;
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            base.OnModelCreating(modelBuilder);
+            modelBuilder.Entity<NonEmptyCollectionEntity>().ToCouchbaseCollection(this, collectionName);
         }
     }
 

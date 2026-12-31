@@ -669,10 +669,18 @@ public class CouchbaseDatabaseCreator :  RelationalDatabaseCreator
             // system:indexes reporting 'online' means the index structure exists; confirm it's
             // actually queryable with one real trial query (RequestPlus, so it waits for the
             // indexer rather than answering from a stale cache) before trusting it.
-            if (online && await ConfirmQueryableAsync(keyspace, cancellationToken))
+            if (online)
             {
-                _logger.LogDebug("Primary index online and queryable for {Keyspace}", keyspace.ToSqlString());
-                return;
+                var trialError = await ConfirmQueryableAsync(keyspace, cancellationToken);
+                if (trialError is null)
+                {
+                    _logger.LogDebug("Primary index online and queryable for {Keyspace}", keyspace.ToSqlString());
+                    return;
+                }
+
+                // Keep the trial query's error so the timeout below says why the index never
+                // counted as queryable, instead of an empty or stale inner exception.
+                lastError = trialError;
             }
 
             if (_timeProvider.GetUtcNow() > onlineDeadline)
@@ -740,12 +748,18 @@ public class CouchbaseDatabaseCreator :  RelationalDatabaseCreator
         }
     }
 
-    private async Task<bool> ConfirmQueryableAsync(CouchbaseKeyspace keyspace, CancellationToken cancellationToken)
+    /// <summary>
+    /// Runs one trial query against the keyspace. Returns <see langword="null"/> when it succeeds,
+    /// or the exception it threw when the index is not yet queryable.
+    /// </summary>
+    private async Task<Exception?> ConfirmQueryableAsync(CouchbaseKeyspace keyspace, CancellationToken cancellationToken)
     {
         var bucketIdentifier = _sqlGenerationHelper.DelimitIdentifier(keyspace.Bucket);
         var scopeIdentifier = _sqlGenerationHelper.DelimitIdentifier(keyspace.Scope);
         var collectionIdentifier = _sqlGenerationHelper.DelimitIdentifier(keyspace.Collection);
-        var sql = $"SELECT 1 FROM {bucketIdentifier}.{scopeIdentifier}.{collectionIdentifier} LIMIT 1";
+        // RAW is required: without it each row is an object ({"$1": 1}), which can't be read as
+        // an int, so the trial fails on any collection that holds a document (issue #206).
+        var sql = $"SELECT RAW 1 FROM {bucketIdentifier}.{scopeIdentifier}.{collectionIdentifier} LIMIT 1";
 
         try
         {
@@ -755,12 +769,12 @@ public class CouchbaseDatabaseCreator :  RelationalDatabaseCreator
             {
             }
 
-            return true;
+            return null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogDebug(ex, "Trial query for {Keyspace} failed; index not yet queryable.", keyspace.ToSqlString());
-            return false;
+            return ex;
         }
     }
 
