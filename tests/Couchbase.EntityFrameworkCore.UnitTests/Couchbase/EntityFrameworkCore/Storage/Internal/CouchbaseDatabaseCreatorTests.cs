@@ -1393,6 +1393,84 @@ public class CouchbaseDatabaseCreatorTests
     }
 
     [Fact]
+    public async Task EnsureCreatedAsync_WithAutoCreateIndexesEnabled_TrialQueryUsesSelectRaw()
+    {
+        // Arrange - issue #206: without RAW each trial row is an object, which can't be read as
+        // an int once the collection holds a document.
+        _mockOptions.Setup(o => o.Bucket).Returns("my-bucket");
+        _mockOptions.Setup(o => o.Scope).Returns("my-scope");
+        _mockOptions.Setup(o => o.AutoCreateIndexes).Returns(true);
+
+        _mockBucketManager.Setup(m => m.GetBucketAsync("my-bucket", It.IsAny<GetBucketOptions>()))
+            .ReturnsAsync(new BucketSettings { Name = "my-bucket" });
+        _mockCluster.Setup(c => c.BucketAsync("my-bucket")).ReturnsAsync(_mockBucket.Object);
+        _mockCollectionManager.Setup(m => m.GetAllScopesAsync(It.IsAny<GetAllScopesOptions>()))
+            .ReturnsAsync(new List<ScopeSpec> { new ScopeSpec("my-scope") });
+
+        var mockEntityType = new Mock<IEntityType>();
+        var mockTableNameAnnotation = new Mock<IAnnotation>();
+        mockTableNameAnnotation.Setup(a => a.Value).Returns("TestCollection");
+        mockEntityType.Setup(e => e.FindAnnotation("Relational:TableName")).Returns(mockTableNameAnnotation.Object);
+        mockEntityType.Setup(e => e.ClrType).Returns(typeof(TestEntity));
+        mockEntityType.Setup(e => e.GetProperties()).Returns(Array.Empty<IProperty>());
+        _mockModel.Setup(m => m.GetEntityTypes()).Returns(new[] { mockEntityType.Object });
+
+        var creator = CreateCreator();
+
+        // Act
+        await creator.EnsureCreatedAsync();
+
+        // Assert
+        _mockCluster.Verify(
+            c => c.QueryAsync<int>(
+                It.Is<string>(sql => sql == "SELECT RAW 1 FROM `my-bucket`.`my-scope`.`TestCollection` LIMIT 1"),
+                It.IsAny<QueryOptions>()),
+            Times.AtLeastOnce);
+        _mockCluster.Verify(
+            c => c.QueryAsync<int>(It.Is<string>(sql => sql.StartsWith("SELECT 1 ")), It.IsAny<QueryOptions>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task EnsureCreatedAsync_WithAutoCreateIndexesEnabled_TrialQueryKeepsFailing_TimeoutCarriesTrialError()
+    {
+        // Arrange - the index reports online, but every trial query fails.
+        _mockOptions.Setup(o => o.Bucket).Returns("my-bucket");
+        _mockOptions.Setup(o => o.Scope).Returns("my-scope");
+        _mockOptions.Setup(o => o.AutoCreateIndexes).Returns(true);
+
+        _mockBucketManager.Setup(m => m.GetBucketAsync("my-bucket", It.IsAny<GetBucketOptions>()))
+            .ReturnsAsync(new BucketSettings { Name = "my-bucket" });
+        _mockCluster.Setup(c => c.BucketAsync("my-bucket")).ReturnsAsync(_mockBucket.Object);
+        _mockCollectionManager.Setup(m => m.GetAllScopesAsync(It.IsAny<GetAllScopesOptions>()))
+            .ReturnsAsync(new List<ScopeSpec> { new ScopeSpec("my-scope") });
+
+        var mockEntityType = new Mock<IEntityType>();
+        var mockTableNameAnnotation = new Mock<IAnnotation>();
+        mockTableNameAnnotation.Setup(a => a.Value).Returns("TestCollection");
+        mockEntityType.Setup(e => e.FindAnnotation("Relational:TableName")).Returns(mockTableNameAnnotation.Object);
+        mockEntityType.Setup(e => e.ClrType).Returns(typeof(TestEntity));
+        mockEntityType.Setup(e => e.GetProperties()).Returns(Array.Empty<IProperty>());
+        _mockModel.Setup(m => m.GetEntityTypes()).Returns(new[] { mockEntityType.Object });
+
+        var trialError = new InvalidOperationException("trial query failed");
+        _mockCluster.Setup(c => c.QueryAsync<int>(It.Is<string>(sql => sql.Contains("LIMIT 1")), It.IsAny<QueryOptions>()))
+            .ThrowsAsync(trialError);
+
+        var fakeTime = new FakeTimeProvider();
+        var creator = CreateCreator(fakeTime);
+
+        // Act
+        var task = creator.EnsureCreatedAsync();
+        await AdvanceUntilCompleteAsync(fakeTime, task, TimeSpan.FromSeconds(5));
+
+        // Assert - the timeout says why the index never counted as queryable.
+        var ex = await Assert.ThrowsAsync<TimeoutException>(() => task);
+        Assert.Contains("did not come online within 60 seconds", ex.Message);
+        Assert.Same(trialError, ex.InnerException);
+    }
+
+    [Fact]
     public async Task EnsureCreatedAsync_WithAutoCreateIndexesEnabled_SecondaryIndexNeverComesOnline_ThrowsTimeoutExceptionWithoutRealWait()
     {
         // Arrange

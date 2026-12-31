@@ -73,6 +73,12 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ### Fixed
 
+- **`EnsureCreatedAsync` no longer times out when `AutoCreateIndexes` is on and a collection holds
+  documents** ([#206](https://github.com/couchbaselabs/couchbase-efcore-provider/issues/206)). The
+  query that confirms a primary index is queryable read its rows as numbers but returned objects, so
+  it failed on any collection with a document. `EnsureCreatedAsync` then waited 60 seconds and threw
+  `TimeoutException`, typically on an app's second run. If the index still doesn't become queryable,
+  the `TimeoutException` now carries the last error as its inner exception.
 - **`ConfigureToCouchbase` no longer maps an abstract TPC base type to a collection.** With a `DbSet`
   for the abstract base of a TPC hierarchy, `ConfigureToCouchbase` gave the base type a collection,
   and EF Core then rejected the model. Call `UseTpcMappingStrategy()` before `ConfigureToCouchbase`.
