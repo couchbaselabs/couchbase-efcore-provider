@@ -24,6 +24,12 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
   (logged as `CouchbaseEventId.JsonConverterAttributeIgnoredWarning`). See
   [Serializers](docs/configuration.md#serializers).
 - **`[JsonPropertyName]` and `[JsonProperty("name")]` win over `FieldNamingPolicy`**, like `[Column]`.
+- **A naming convention that renames only the root fields is rejected** when the model has complex
+  or owned values (`CouchbaseEventId.NestedFieldNamesNotRenamedWarning`, which throws by default).
+  EFCore.NamingConventions renames relational columns only, so with it the fields inside nested values
+  kept their property names and were not found in the documents. Use `FieldNamingPolicy` instead
+  (the error names the matching policy). See
+  [Controlling Querying Casing](docs/configuration.md#controlling-querying-casing).
 - **`FieldNamingPolicy` names every field in the document and defaults to `null`** (breaking). It
   applied only to `OwnsMany` collections, with camelCase as the default. Field names are now the EF
   Core names unless a policy is set; set `JsonNamingPolicy.CamelCase` for camelCase documents. See

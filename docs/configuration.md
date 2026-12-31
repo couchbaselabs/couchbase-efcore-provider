@@ -408,8 +408,24 @@ be used, such as `JsonNamingPolicy.SnakeCaseLower`. A name set in the model is k
 property, `ToJson("name")` for a complex or owned value, and `HasJsonPropertyName` for a property
 inside one.
 
-The [EFCore.NamingConventions](https://github.com/efcore/EFCore.NamingConventions) package also
-renames fields, through its own model conventions; use one or the other.
+Use `FieldNamingPolicy` rather than the
+[EFCore.NamingConventions](https://github.com/efcore/EFCore.NamingConventions) package
+(`UseSnakeCaseNamingConvention()` and the like). That package renames relational columns only: in a
+document it renames the fields at the root but leaves the fields inside complex and owned values
+under their property names, as it does for a `ToJson` column on a relational database. Since those
+documents' nested fields would not be found, a model where a naming convention renamed the root
+fields but not the nested ones fails with `CouchbaseEventId.NestedFieldNamesNotRenamedWarning`, and
+the message names the `FieldNamingPolicy` to use (`JsonNamingPolicy.SnakeCaseLower` for
+`UseSnakeCaseNamingConvention()`, for example). A model without complex or owned values is not
+affected. If the documents really do keep the property names in nested values, log or ignore the
+event:
+
+```csharp
+optionsBuilder.ConfigureWarnings(w => w.Log(CouchbaseEventId.NestedFieldNamesNotRenamedWarning));
+```
+
+When a document mixes casings, give the odd fields their names in the model, for example
+`HasJsonPropertyName("Overall")` on a property of an owned type whose fields are otherwise camelCase.
 
 If your own SDK code reads or writes the same documents, the field names must match the ones your
 serializer uses — see [Sharing documents with your own SDK code](#sharing-documents-with-your-own-sdk-code).

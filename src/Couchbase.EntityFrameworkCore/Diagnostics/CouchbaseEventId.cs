@@ -35,6 +35,7 @@ public static class CouchbaseEventId
         SequenceConfiguredWarning,
         CompositeKeyWithValueGeneration,
         JsonConverterAttributeIgnoredWarning,
+        NestedFieldNamesNotRenamedWarning,
 
         // Infrastructure events
         UnexpectedConnectionTypeWarning = CoreEventId.ProviderBaseId + 100,
@@ -114,6 +115,27 @@ public static class CouchbaseEventId
     ///     This event is in the <see cref="DbLoggerCategory.Model.Validation" /> category.
     /// </remarks>
     public static readonly EventId JsonConverterAttributeIgnoredWarning = MakeValidationId(Id.JsonConverterAttributeIgnoredWarning);
+
+    /// <summary>
+    ///     A naming convention renamed the fields at the root of the documents (for example
+    ///     EFCore.NamingConventions' <c>UseSnakeCaseNamingConvention</c>), but not the fields inside
+    ///     nested JSON (complex types and owned types), which would keep their property names. Such
+    ///     conventions rename relational columns only, and a field inside a nested object is not a
+    ///     column. Use <c>FieldNamingPolicy</c>, which names every field, or name the nested fields
+    ///     with <c>HasJsonPropertyName</c>.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         This event throws by default, because the documents' nested fields would not be found:
+    ///         reads would return default values and filters would match nothing. To keep the
+    ///         property names inside nested JSON, log or ignore it with
+    ///         <c>ConfigureWarnings(w => w.Log(CouchbaseEventId.NestedFieldNamesNotRenamedWarning))</c>.
+    ///     </para>
+    ///     <para>
+    ///         This event is in the <see cref="DbLoggerCategory.Model.Validation" /> category.
+    ///     </para>
+    /// </remarks>
+    public static readonly EventId NestedFieldNamesNotRenamedWarning = MakeValidationId(Id.NestedFieldNamesNotRenamedWarning);
 
     private static readonly string InfraPrefix = DbLoggerCategory.Infrastructure.Name + ".";
 

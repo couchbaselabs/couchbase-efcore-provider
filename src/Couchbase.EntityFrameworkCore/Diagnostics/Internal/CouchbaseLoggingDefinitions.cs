@@ -43,6 +43,8 @@ public class CouchbaseLoggingDefinitions : RelationalLoggingDefinitions
     public EventDefinitionBase? LogSyncNotSupported;
 
     public EventDefinitionBase? LogJsonConverterAttributeIgnored;
+
+    public EventDefinitionBase? LogNestedFieldNamesNotRenamed;
 }
 
 /* ************************************************************

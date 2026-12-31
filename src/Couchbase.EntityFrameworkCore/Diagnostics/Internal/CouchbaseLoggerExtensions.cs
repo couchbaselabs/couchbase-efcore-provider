@@ -103,4 +103,61 @@ public static class CouchbaseLoggerExtensions
 
         return (EventDefinition<string, string>)definition;
     }
+
+    /// <summary>
+    /// A naming convention renamed the documents' root fields but not the fields inside nested JSON.
+    /// Configured to throw by default (see <c>UseCouchbase</c>).
+    /// </summary>
+    /// <param name="diagnostics">The validation logger.</param>
+    /// <param name="example">A root field the convention renamed, as <c>'Type.Property' as 'field'</c>.</param>
+    /// <param name="fields">The nested properties that keep their names.</param>
+    /// <param name="policy">The <c>FieldNamingPolicy</c> that matches the convention, as a sentence, or empty.</param>
+    public static void NestedFieldNamesNotRenamedWarning(
+        this IDiagnosticsLogger<DbLoggerCategory.Model.Validation> diagnostics,
+        string example,
+        string fields,
+        string policy)
+    {
+        var definition = LogNestedFieldNamesNotRenamed(diagnostics);
+
+        if (diagnostics.ShouldLog(definition))
+        {
+            definition.Log(diagnostics, example, fields, policy);
+        }
+
+        if (diagnostics.NeedsEventData(definition, out var diagnosticSourceEnabled, out var simpleLogEnabled))
+        {
+            var eventData = new EventData(
+                definition, (d, _) => ((EventDefinition<string, string, string>)d).GenerateMessage(example, fields, policy));
+            diagnostics.DispatchEventData(definition, eventData, diagnosticSourceEnabled, simpleLogEnabled);
+        }
+    }
+
+    private static EventDefinition<string, string, string> LogNestedFieldNamesNotRenamed(IDiagnosticsLogger logger)
+    {
+        var definitions = (CouchbaseLoggingDefinitions)logger.Definitions;
+        var definition = definitions.LogNestedFieldNamesNotRenamed;
+        if (definition == null)
+        {
+            definition = NonCapturingLazyInitializer.EnsureInitialized(
+                ref definitions.LogNestedFieldNamesNotRenamed,
+                logger,
+                static logger => new EventDefinition<string, string, string>(
+                    logger.Options,
+                    CouchbaseEventId.NestedFieldNamesNotRenamedWarning,
+                    LogLevel.Warning,
+                    "CouchbaseEventId.NestedFieldNamesNotRenamedWarning",
+                    level => LoggerMessage.Define<string, string, string>(
+                        level,
+                        CouchbaseEventId.NestedFieldNamesNotRenamedWarning,
+                        "A naming convention renamed the fields at the root of the documents (it stores {example}), "
+                        + "but not the fields inside nested JSON, which would keep their property names: {fields}. "
+                        + "Conventions such as EFCore.NamingConventions rename relational columns only, and a field inside a "
+                        + "nested object is not a column. Use the provider's FieldNamingPolicy instead, which names every field{policy}, "
+                        + "or name the nested fields with HasJsonPropertyName.")));
+        }
+
+        return (EventDefinition<string, string, string>)definition;
+    }
 }
+

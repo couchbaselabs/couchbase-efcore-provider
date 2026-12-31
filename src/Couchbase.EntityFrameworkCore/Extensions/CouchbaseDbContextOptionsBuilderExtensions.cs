@@ -133,7 +133,9 @@ public static class CouchbaseDbContextOptionsBuilderExtensions
             coreOptionsExtension.WarningsConfiguration
                 .TryWithExplicit(RelationalEventId.AmbientTransactionWarning, WarningBehavior.Throw)
                 // Synchronous I/O throws unless the application opts in (Ignore or Log).
-                .TryWithExplicit(CouchbaseEventId.SyncNotSupported, WarningBehavior.Throw));
+                .TryWithExplicit(CouchbaseEventId.SyncNotSupported, WarningBehavior.Throw)
+                // Nested fields under the wrong names would read as defaults and match no filter.
+                .TryWithExplicit(CouchbaseEventId.NestedFieldNamesNotRenamedWarning, WarningBehavior.Throw));
 
         ((IDbContextOptionsBuilderInfrastructure)optionsBuilder).AddOrUpdateExtension(coreOptionsExtension);
     }
