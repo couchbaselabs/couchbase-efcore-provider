@@ -46,7 +46,7 @@ public class OwnedTypeDbContext(DbContextOptions<OwnedTypeDbContext> options) : 
         {
             b.ToCouchbaseCollection(this, "hashsetcustomer");
             b.HasKey(c => c.Id);
-            b.OwnsMany(c => c.Tags, t => t.HasKey(t => t.Id));
+            b.OwnsMany(c => c.Tags);
         });
 
         modelBuilder.Entity<OwnedTypeFixture.ConvertedCustomer>(b =>
@@ -55,7 +55,6 @@ public class OwnedTypeDbContext(DbContextOptions<OwnedTypeDbContext> options) : 
             b.HasKey(c => c.Id);
             b.OwnsMany(c => c.Contacts, cm =>
             {
-                cm.HasKey(c => c.Id);
                 // Store ContactStatus as a string — exercises HasConversion round-trip.
                 cm.Property(c => c.Status).HasConversion<string>();
             });
@@ -67,7 +66,6 @@ public class OwnedTypeDbContext(DbContextOptions<OwnedTypeDbContext> options) : 
             b.HasKey(c => c.Id);
             b.OwnsMany(c => c.Contacts, cm =>
             {
-                cm.HasKey(c => c.Id);
                 // NullToSentinelConverter has ConvertsNulls=true — exercises the
                 // ConvertsNulls path in ConvertFromJson (read) and SerializeOwnedItem (write).
                 cm.Property(c => c.Note).HasConversion(new OwnedTypeFixture.NullToSentinelConverter());
@@ -86,9 +84,8 @@ public class OwnedTypeDbContext(DbContextOptions<OwnedTypeDbContext> options) : 
             });
             b.OwnsMany(c => c.Contacts, cm =>
             {
-                cm.HasKey(c => c.Id);
                 cm.Property(c => c.Label).UsePropertyAccessMode(PropertyAccessMode.Field);
-                cm.OwnsMany(c => c.Tags, t => t.HasKey(t => t.Id));
+                cm.OwnsMany(c => c.Tags);
             });
         });
 

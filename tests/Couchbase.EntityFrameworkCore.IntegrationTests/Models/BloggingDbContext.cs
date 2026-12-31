@@ -113,11 +113,13 @@ public class BloggingDbContext(DbContextOptions<BloggingDbContext> options) : Db
                 .WithOne(e => e.Student)
                 .HasForeignKey(e => e.StudentId);
 
-            // Owned types on a derived type: embedded in the Student's document
-            // within the shared "person" collection. Exercises the owned-nav write
-            // branch of HydrateObjectFromEntity alongside the TPH discriminator.
+            // Nested values on a derived type, embedded in the Student's document within
+            // the shared "person" collection alongside the TPH discriminator. Contacts is a
+            // complex collection, not an owned one: an owned collection stored as JSON is keyed
+            // by its position, which EF Core cannot know for a detached graph, so the fixture's
+            // Update() of a new Student would throw. A complex collection has no key.
             b.OwnsOne(s => s.Address);
-            b.OwnsMany(s => s.Contacts);
+            b.ComplexCollection(s => s.Contacts);
         });
         // Student rows are seeded via LoadDataAsync / the per-test warm-up rather than
         // HasData: HasData on an owner with required owned navigations would also require

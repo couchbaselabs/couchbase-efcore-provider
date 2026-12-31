@@ -20,10 +20,21 @@ public class OwnedTypeFixture : CouchbaseFixture<OwnedTypeDbContext>
 
     public override async Task LoadDataAsync()
     {
+        // Delete the seed documents a previous test left (possibly changed), then add them again.
+        // Update() would not do: an owned collection stored as JSON is keyed by its position,
+        // which EF Core cannot know for a detached graph.
+        await using (var cleanup = GetDbContext())
+        {
+            var existing = await cleanup.Customers.Where(c => c.CustomerId >= 1 && c.CustomerId <= 3).ToListAsync();
+            if (existing.Count > 0)
+            {
+                cleanup.RemoveRange(existing);
+                await cleanup.SaveChangesAsync();
+            }
+        }
+
         await using var ctx = GetDbContext();
-        // Use UpdateRange (→ UpsertAsync) so this is idempotent whether or not the
-        // documents already exist from a previous test run or a previous test in this run.
-        ctx.UpdateRange(
+        ctx.AddRange(
             new Customer
             {
                 CustomerId = 1,

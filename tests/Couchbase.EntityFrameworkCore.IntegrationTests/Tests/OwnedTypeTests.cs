@@ -203,7 +203,7 @@ public class OwnedTypeTests(
         const int id = 97;
         await using (var ctx = fixture.GetDbContext())
         {
-            ctx.Update(new OwnedTypeFixture.Customer
+            ctx.Add(new OwnedTypeFixture.Customer
             {
                 CustomerId = id,
                 Name = "Empty",
@@ -277,7 +277,7 @@ public class OwnedTypeTests(
         const int id = 98;
         await using (var ctx = fixture.GetDbContext())
         {
-            ctx.Update(new OwnedTypeFixture.Customer
+            ctx.Add(new OwnedTypeFixture.Customer
             {
                 CustomerId = id,
                 Name = "Transient",
@@ -516,7 +516,7 @@ public class OwnedTypeTests(
         {
             await using (var ctx = fixture.GetDbContext())
             {
-                ctx.Update(new OwnedTypeFixture.HashSetCustomer
+                ctx.Add(new OwnedTypeFixture.HashSetCustomer
                 {
                     Id = id,
                     Name = "HashSet Alice",
@@ -556,7 +556,7 @@ public class OwnedTypeTests(
         {
             await using (var ctx = fixture.GetDbContext())
             {
-                ctx.Update(new OwnedTypeFixture.HashSetCustomer
+                ctx.Add(new OwnedTypeFixture.HashSetCustomer
                 {
                     Id = id,
                     Name = "HashSet Bob",
@@ -595,7 +595,7 @@ public class OwnedTypeTests(
         {
             await using (var ctx = fixture.GetDbContext())
             {
-                ctx.Update(new OwnedTypeFixture.HashSetCustomer
+                ctx.Add(new OwnedTypeFixture.HashSetCustomer
                 {
                     Id = id,
                     Name = "HashSet Carol",
@@ -638,7 +638,7 @@ public class OwnedTypeTests(
         {
             await using (var ctx = fixture.GetDbContext())
             {
-                ctx.Update(new OwnedTypeFixture.HashSetCustomer
+                ctx.Add(new OwnedTypeFixture.HashSetCustomer
                 {
                     Id = id,
                     Name = "HashSet Dave",
@@ -717,7 +717,7 @@ public class OwnedTypeTests(
         {
             await using (var ctx = fixture.GetDbContext())
             {
-                ctx.Update(new OwnedTypeFixture.Customer
+                ctx.Add(new OwnedTypeFixture.Customer
                 {
                     CustomerId = id,
                     Name = "Depth3 Test",
@@ -777,7 +777,7 @@ public class OwnedTypeTests(
         {
             await using (var ctx = fixture.GetDbContext())
             {
-                ctx.Update(new OwnedTypeFixture.FieldAccessCustomer
+                ctx.Add(new OwnedTypeFixture.FieldAccessCustomer
                 {
                     Id = id,
                     Name = "FieldAccess Alice",
@@ -811,7 +811,7 @@ public class OwnedTypeTests(
         {
             await using (var ctx = fixture.GetDbContext())
             {
-                ctx.Update(new OwnedTypeFixture.FieldAccessCustomer
+                ctx.Add(new OwnedTypeFixture.FieldAccessCustomer
                 {
                     Id = id,
                     Name = "FieldAccess Bob",
@@ -851,7 +851,7 @@ public class OwnedTypeTests(
         {
             await using (var ctx = fixture.GetDbContext())
             {
-                ctx.Update(new OwnedTypeFixture.FieldAccessCustomer
+                ctx.Add(new OwnedTypeFixture.FieldAccessCustomer
                 {
                     Id = id,
                     Name = "FieldAccess Carol",
@@ -899,7 +899,7 @@ public class OwnedTypeTests(
         {
             await using (var ctx = fixture.GetDbContext())
             {
-                ctx.Update(new OwnedTypeFixture.FieldAccessCustomer
+                ctx.Add(new OwnedTypeFixture.FieldAccessCustomer
                 {
                     Id = id,
                     Name = "FieldAccess Dave",
@@ -946,7 +946,7 @@ public class OwnedTypeTests(
         {
             await using (var ctx = fixture.GetDbContext())
             {
-                ctx.Update(new OwnedTypeFixture.ConvertedCustomer
+                ctx.Add(new OwnedTypeFixture.ConvertedCustomer
                 {
                     Id   = id,
                     Name = "Converted Alice",
@@ -986,7 +986,7 @@ public class OwnedTypeTests(
         {
             await using (var ctx = fixture.GetDbContext())
             {
-                ctx.Update(new OwnedTypeFixture.ConvertedCustomer
+                ctx.Add(new OwnedTypeFixture.ConvertedCustomer
                 {
                     Id      = id,
                     Name    = "Converted Bob",
@@ -1033,7 +1033,7 @@ public class OwnedTypeTests(
         {
             await using (var ctx = fixture.GetDbContext())
             {
-                ctx.Update(new OwnedTypeFixture.NullSentinelCustomer
+                ctx.Add(new OwnedTypeFixture.NullSentinelCustomer
                 {
                     Id = id, Name = "Sentinel Alice",
                     Contacts = [new OwnedTypeFixture.NullSentinelContact { Id = 1, Note = null }]
@@ -1065,7 +1065,7 @@ public class OwnedTypeTests(
         {
             await using (var ctx = fixture.GetDbContext())
             {
-                ctx.Update(new OwnedTypeFixture.NullSentinelCustomer
+                ctx.Add(new OwnedTypeFixture.NullSentinelCustomer
                 {
                     Id = id, Name = "Sentinel Bob",
                     Contacts = [new OwnedTypeFixture.NullSentinelContact { Id = 1, Note = "hello" }]
@@ -1096,7 +1096,7 @@ public class OwnedTypeTests(
         {
             await using (var ctx = fixture.GetDbContext())
             {
-                ctx.Update(new OwnedTypeFixture.NullSentinelCustomer
+                ctx.Add(new OwnedTypeFixture.NullSentinelCustomer
                 {
                     Id = id, Name = "Sentinel Carol",
                     Contacts =
@@ -1193,7 +1193,7 @@ public class OwnedTypeTests(
         {
             await using (var ctx = fixture.GetDbContext())
             {
-                ctx.Update(new OwnedTypeFixture.Customer
+                ctx.Add(new OwnedTypeFixture.Customer
                 {
                     CustomerId = id,
                     Name = "NoContacts",

@@ -271,9 +271,8 @@ public class BloggingFixture : CouchbaseFixture<BloggingDbContext>
         public string City { get; set; }
     }
 
-    /// <summary>Owned (OwnsMany) item on the derived <see cref="Student"/>.
-    /// Has an explicit <see cref="Id"/> so the owned collection uses a real key
-    /// (an implicit shadow key cannot be set when seeding a disconnected graph).</summary>
+    /// <summary>Complex collection item on the derived <see cref="Student"/>, stored as a
+    /// nested JSON array in the Student's document.</summary>
     public class StudentContact
     {
         public int Id { get; set; }
