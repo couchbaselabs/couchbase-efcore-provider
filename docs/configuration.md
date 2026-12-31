@@ -53,7 +53,7 @@ The [CouchbaseDbContextOptionsBuilder](https://github.com/couchbaselabs/couchbas
 | `ScanConsistency` | `NotBounded` | N1QL scan consistency for LINQ/`FromSql`/ADO.NET queries. Set `RequestPlus` for read-after-write consistency at the cost of higher query latency, or override it for a single query with `WithScanConsistency` (see [Per-query scan consistency](concurrency.md#per-query-scan-consistency-withscanconsistency)). See [Limitations](limitations.md) for the full explanation. |
 | `AutoCreateScopes` | `false` | Whether `EnsureCreatedAsync` automatically creates non-default scopes referenced by entity mappings. When `false`, collections mapped to a non-default scope are skipped (with a warning) instead of created. |
 | `AutoCreateIndexes` | `false` | Whether `EnsureCreatedAsync` automatically creates a primary index, and a secondary index for every `HasIndex()` declared on the model, on every collection it creates or already owns — waiting for each index to come online before returning. See [Secondary indexes (HasIndex())](#secondary-indexes-hasindex) below. |
-| `FieldNamingPolicy` | `null` | The naming policy for every field name in a document: the entity's own fields, its complex and owned values, and the fields inside them. `null` uses the EF Core property names; set `JsonNamingPolicy.CamelCase` for camelCase documents. See [Controlling Querying Casing](#controlling-querying-casing). |
+| `FieldNamingPolicy` | `null` | The naming policy for every field name in a document: the entity's own fields, its complex and owned values, and the fields inside them. `null` uses the EF Core property names; set `JsonNamingPolicy.CamelCase` for camelCase documents. Use one policy instance for all contexts. See [Controlling Querying Casing](#controlling-querying-casing). |
 | `DateTimeFormat` | `"yyyy-MM-ddTHH:mm:ss.FFFK"` | The .NET custom `DateTime` format string this provider assumes when generating or comparing against `DateTime` string values in SQL++ — used by the LINQ `DateTime` function translators (`.Date`, `.Now`, `.UtcNow`, `.Today`) and for inline `DateTime` literals. See [DateTime string format](#datetime-string-format) below. |
 | `DocumentKeyFormat` | `V2` | How an entity's primary key becomes its Couchbase document key. Use `Legacy` to keep the keys of documents saved by 1.x — see [Document keys](#document-keys). Set with `UseDocumentKeyFormat(...)`. |
 | `DocumentKeyDelimiter` | `_` | The character between the parts of a composite document key (`V2` only). Cannot be `\`, a control character or a surrogate character. |
@@ -407,6 +407,26 @@ be used, such as `JsonNamingPolicy.SnakeCaseLower`. A name set in the model is k
 `HasColumnName`, `[Column]`, `[JsonPropertyName]` or Newtonsoft.Json's `[JsonProperty("name")]` on a
 property, `ToJson("name")` for a complex or owned value, and `HasJsonPropertyName` for a property
 inside one.
+
+**Use one policy instance for all your contexts.** EF Core reuses its internal services and the
+model only for contexts with the same options, and the provider compares the policy by instance, not
+by what it does. A new policy object for each context (`new MyPolicy()` in the options lambda of
+`AddCouchbase`, which runs for every context) makes every context a new configuration: EF Core
+rebuilds its services and the model each time, and after 20 it throws
+`ManyServiceProvidersCreatedWarning`. The built-in policies (`JsonNamingPolicy.CamelCase` and the
+others) are single instances already. For your own policy, keep one in a static field:
+
+```csharp
+public sealed class LowerCaseNamingPolicy : JsonNamingPolicy
+{
+    public static LowerCaseNamingPolicy Instance { get; } = new();
+
+    public override string ConvertName(string name) => name.ToLowerInvariant();
+}
+
+// ...
+couchbaseDbContextOptions.FieldNamingPolicy = LowerCaseNamingPolicy.Instance;
+```
 
 Use `FieldNamingPolicy` rather than the
 [EFCore.NamingConventions](https://github.com/efcore/EFCore.NamingConventions) package

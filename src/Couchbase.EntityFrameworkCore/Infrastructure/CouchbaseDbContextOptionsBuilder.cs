@@ -181,6 +181,11 @@ public interface ICouchbaseDbContextOptionsBuilder
     /// <see cref="JsonNamingPolicy.SnakeCaseLower"/>. The policy is applied in the model, so a name
     /// configured explicitly (<c>HasColumnName</c>, <c>HasJsonPropertyName</c>, <c>ToJson("name")</c>
     /// or <c>[JsonPropertyName]</c>) is kept as written.
+    /// <para>
+    /// Use one policy instance for every context (a static field for your own policy): the policy is
+    /// compared by instance when EF Core decides whether contexts share their internal services and
+    /// model, so a new instance for each context rebuilds them each time.
+    /// </para>
     /// </summary>
     public JsonNamingPolicy? FieldNamingPolicy { get; set; }
 

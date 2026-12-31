@@ -33,10 +33,10 @@ public class CouchbaseModelValidator : RelationalModelValidator
     /// </summary>
     private static readonly (string Policy, Func<string, string> Rename)[] NamingRules =
     [
-        ("a JsonNamingPolicy whose ConvertName returns name.ToLowerInvariant()", static n => n.ToLowerInvariant()),
+        ("a single shared instance of a JsonNamingPolicy whose ConvertName returns name.ToLowerInvariant()", static n => n.ToLowerInvariant()),
         ("JsonNamingPolicy.SnakeCaseLower", JsonNamingPolicy.SnakeCaseLower.ConvertName),
         ("JsonNamingPolicy.CamelCase", JsonNamingPolicy.CamelCase.ConvertName),
-        ("a JsonNamingPolicy whose ConvertName returns name.ToUpperInvariant()", static n => n.ToUpperInvariant()),
+        ("a single shared instance of a JsonNamingPolicy whose ConvertName returns name.ToUpperInvariant()", static n => n.ToUpperInvariant()),
         ("JsonNamingPolicy.SnakeCaseUpper", JsonNamingPolicy.SnakeCaseUpper.ConvertName),
         ("JsonNamingPolicy.KebabCaseLower", JsonNamingPolicy.KebabCaseLower.ConvertName),
         ("JsonNamingPolicy.KebabCaseUpper", JsonNamingPolicy.KebabCaseUpper.ConvertName),
