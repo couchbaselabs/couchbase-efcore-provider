@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Couchbase.EntityFrameworkCode.IntegrationTests.Fixtures;
 using Couchbase.EntityFrameworkCore.Extensions;
 using Microsoft.EntityFrameworkCore;
@@ -29,8 +30,9 @@ public class MultiBucketSingleContextTests(BloggingFixture fixture)
                 o.Scope = "isolation";
                 // Read-after-write consistency so the reads below see the just-written docs.
                 o.ScanConsistency = global::Couchbase.Query.QueryScanConsistency.RequestPlus;
+                o.FieldNamingPolicy = JsonNamingPolicy.CamelCase;
             },
-            o => o.UseCamelCaseNamingConvention()
+            o => o
                 .ConfigureWarnings(w => w.Ignore(CoreEventId.ManyServiceProvidersCreatedWarning)));
 
         await using var provider = services.BuildServiceProvider();

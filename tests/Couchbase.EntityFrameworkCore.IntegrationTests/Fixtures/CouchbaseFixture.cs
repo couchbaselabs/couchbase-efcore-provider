@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Aspire.Hosting;
 using Couchbase.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -70,8 +71,9 @@ public abstract class CouchbaseFixture<T> : IDisposable, IAsyncDisposable, IAsyn
                 // the N1QL index, so wait for the index to reflect prior mutations. Avoids
                 // intermittent stale reads under the default NotBounded scan consistency.
                 couchbaseDbContextOptions.ScanConsistency = global::Couchbase.Query.QueryScanConsistency.RequestPlus;
+                // camelCase for every field, nested ones included.
+                couchbaseDbContextOptions.FieldNamingPolicy = JsonNamingPolicy.CamelCase;
             });
-        optionsBuilder.UseCamelCaseNamingConvention();
 
         return optionsBuilder.Options;
     }

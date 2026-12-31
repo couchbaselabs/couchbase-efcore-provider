@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Couchbase.EntityFrameworkCode.IntegrationTests.Fixtures;
 using Couchbase.EntityFrameworkCore;
 using Couchbase.EntityFrameworkCore.Extensions;
@@ -124,8 +125,8 @@ public class SequenceValueGenerationTests : IAsyncLifetime
             {
                 couchbaseDbContextOptions.Bucket = _fixture.BucketName;
                 couchbaseDbContextOptions.Scope = _fixture.ScopeName;
+                couchbaseDbContextOptions.FieldNamingPolicy = JsonNamingPolicy.CamelCase;
             });
-        optionsBuilder.UseCamelCaseNamingConvention();
         optionsBuilder.ConfigureWarnings(w => w.Ignore(CoreEventId.ManyServiceProvidersCreatedWarning));
 
         return new SequenceTestDbContext(optionsBuilder.Options, SequenceName);

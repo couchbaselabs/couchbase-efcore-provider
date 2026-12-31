@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Couchbase.EntityFrameworkCode.IntegrationTests.Fixtures;
 using Couchbase.EntityFrameworkCode.IntegrationTests.Models;
 using Couchbase.EntityFrameworkCore.Extensions;
@@ -38,8 +39,9 @@ public class DependencyInjectionTests(
             {
                 couchbaseDbContextOptions.Bucket = "default";
                 couchbaseDbContextOptions.Scope = "blogs";
+                couchbaseDbContextOptions.FieldNamingPolicy = JsonNamingPolicy.CamelCase;
             },
-            options => options.UseCamelCaseNamingConvention()
+            options => options
                 .ConfigureWarnings(w => w.Ignore(CoreEventId.ManyServiceProvidersCreatedWarning)));
 
         services.AddCouchbase<TravelSampleDbContext>(new ClusterOptions()
@@ -50,8 +52,9 @@ public class DependencyInjectionTests(
             {
                 configuration.Bucket = "travel-sample";
                 configuration.Scope = "inventory";
+                configuration.FieldNamingPolicy = JsonNamingPolicy.CamelCase;
             },
-            options => options.UseCamelCaseNamingConvention()
+            options => options
                 .ConfigureWarnings(w => w.Ignore(CoreEventId.ManyServiceProvidersCreatedWarning)));
 
         services.AddKeyedCouchbase("mine", options =>
