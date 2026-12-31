@@ -319,6 +319,13 @@ tracks as a shadow key. **A key cannot be configured on an owned collection** (`
 `OwnsMany`): EF Core rejects the model, as it does on every provider for owned types stored as
 JSON. A property such as `Id` on the element type is stored as an ordinary field of the element.
 
+Because those positions are known only for entities the context tracks, **`Update` cannot take a
+detached owner with owned collection elements**: `SaveChanges` throws, saying the value
+of the shadow key property `__synthesizedOrdinal` is unknown. This is EF Core's rule for owned
+collections stored as JSON. Load the owner and change it, use `Add` for a new owner, or model the
+collection as a complex collection (`ComplexCollection`), which has no key and can be updated
+detached.
+
 ### Saving
 
 Changing anything inside a complex or owned value, at any depth, rewrites the owner's whole

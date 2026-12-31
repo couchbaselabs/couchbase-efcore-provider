@@ -12,7 +12,9 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 - **Owned types are stored as nested JSON** (breaking for 1.x data and models). An `OwnsOne` is a
   nested object instead of flat `Navigation_Property` fields, and every owned type is stored in its
   owner's document. A key cannot be configured on an owned collection (EF Core rejects the model), and
-  `HasData` cannot seed owned types. See [Nested data](docs/modeling.md#nested-data-complex-types-and-owned-types).
+  `HasData` cannot seed owned types. `Update` of a detached owner with owned collection
+  elements throws on `SaveChanges` (EF Core's check for owned collections stored as JSON): load the
+  owner first, or use a complex collection. See [Nested data](docs/modeling.md#nested-data-complex-types-and-owned-types).
 - **The provider writes documents itself, not with the cluster's serializer** (breaking). Documents
   are serialized from the model with System.Text.Json and written with `RawJsonTranscoder`, so a
   custom serializer (or the SDK's Newtonsoft-based `DefaultSerializer` on a shared cluster) no longer
