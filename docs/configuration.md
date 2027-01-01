@@ -53,19 +53,11 @@ The [CouchbaseDbContextOptionsBuilder](https://github.com/couchbaselabs/couchbas
 | `ScanConsistency` | `NotBounded` | N1QL scan consistency for LINQ/`FromSql`/ADO.NET queries. Set `RequestPlus` for read-after-write consistency at the cost of higher query latency, or override it for a single query with `WithScanConsistency` (see [Per-query scan consistency](concurrency.md#per-query-scan-consistency-withscanconsistency)). See [Limitations](limitations.md) for the full explanation. |
 | `AutoCreateScopes` | `false` | Whether `EnsureCreatedAsync` automatically creates non-default scopes referenced by entity mappings. When `false`, collections mapped to a non-default scope are skipped (with a warning) instead of created. |
 | `AutoCreateIndexes` | `false` | Whether `EnsureCreatedAsync` automatically creates a primary index, and a secondary index for every `HasIndex()` declared on the model, on every collection it creates or already owns — waiting for each index to come online before returning. See [Secondary indexes (HasIndex())](#secondary-indexes-hasindex) below. |
-| `FieldNamingPolicy` | `JsonNamingPolicy.CamelCase` | Controls how CLR navigation names are converted to JSON field names when reading/writing `OwnsMany` embedded collections. Set to `null` to use the CLR name verbatim (PascalCase), or supply a different policy such as `JsonNamingPolicy.SnakeCaseLower`. |
-| `SerializerOptions` | `null` (uses `JsonSerializerDefaults.Web`) | `JsonSerializerOptions` used when deserializing scalar values inside `OwnsMany` collections. Supply a custom instance to match a non-default serializer configured on the Couchbase SDK (custom converters, different enum handling, etc.). |
+| `FieldNamingPolicy` | `null` | The naming policy for every field name in a document: the entity's own fields, its complex and owned values, and the fields inside them. `null` uses the EF Core property names; set `JsonNamingPolicy.CamelCase` for camelCase documents. Use one policy instance for all contexts. See [Controlling Querying Casing](#controlling-querying-casing). |
 | `DateTimeFormat` | `"yyyy-MM-ddTHH:mm:ss.FFFK"` | The .NET custom `DateTime` format string this provider assumes when generating or comparing against `DateTime` string values in SQL++ — used by the LINQ `DateTime` function translators (`.Date`, `.Now`, `.UtcNow`, `.Today`) and for inline `DateTime` literals. See [DateTime string format](#datetime-string-format) below. |
 | `DocumentKeyFormat` | `V2` | How an entity's primary key becomes its Couchbase document key. Use `Legacy` to keep the keys of documents saved by 1.x — see [Document keys](#document-keys). Set with `UseDocumentKeyFormat(...)`. |
 | `DocumentKeyDelimiter` | `_` | The character between the parts of a composite document key (`V2` only). Cannot be `\`, a control character or a surrogate character. |
 | `ServiceKey` | `null` | Selects which application-registered, keyed Couchbase cluster this context uses — see [Multiple clusters](#multiple-clusters). |
-
-> [!NOTE]
-> `FieldNamingPolicy` only controls casing for `OwnsMany` embedded collection fields — it has no
-> effect on top-level entity property casing in generated SQL++ queries. That's a separate concern
-> handled by [EFCore.NamingConventions](#controlling-querying-casing). If you change one, make sure
-> it still matches the other (and your actual document casing), or fields will silently come back
-> with default values instead of an error — see [Controlling Querying Casing](#controlling-querying-casing).
 
 ### Document keys
 
@@ -277,9 +269,8 @@ index creation does. A few things to know:
   referencing a property declared on an owned type (`OwnsOne`/`OwnsMany`) isn't resolvable to a
   single JSON field path on the root document in this pass — it is skipped with a warning; create
   it manually instead.
-* Index field names are taken from `GetColumnName()` verbatim — root-level entity properties are
-  unaffected by `FieldNamingPolicy` (that option only applies to `OwnsMany` embedded collection
-  fields).
+* Index field names are the model's field names (`GetColumnName()`), including any renaming by
+  `FieldNamingPolicy`.
 
 ## Multiple buckets and clusters
 
@@ -323,6 +314,11 @@ builder.Services.AddCouchbase<UsersContext>(clusterOptions,  o => { o.Bucket = "
 If no cluster is registered in application DI, each context creates and owns its own cluster
 (the original behavior). Cluster sharing only applies when contexts are registered through
 `AddCouchbase<TContext>` — the application must register the cluster in DI for it to be shared.
+
+The provider reads and writes its documents itself, so the shared cluster's serializer does not
+affect them. If your own code also uses the SDK on the same documents, see
+[Sharing documents with your own SDK code](#sharing-documents-with-your-own-sdk-code): the SDK's
+default serializer camelCases field names.
 
 ### Multiple clusters
 
@@ -388,62 +384,108 @@ and example.
 > query or transaction cannot span clusters. See [Limitations](limitations.md).
 
 ## Controlling Querying Casing
-SQL++ is based off JSON, thus is case sensitive both from the Query perspective and the query output. What this means is that your Keyspaces (Bucket, Scopes and Collections), the SQL++ query casing and your entities must have consistent casing.
+SQL++ is based on JSON, so it is case sensitive, both in queries and in their results: your
+keyspaces (bucket, scope and collection names), the field names in the generated SQL++ and the
+fields in your documents must use the same casing. If they don't, queries still return results,
+but with the .NET default value for every property whose field wasn't found.
 
-You can control the casing of your entities using standard `NewtonSoft.JsonProperty` and or `System.Text.Json.JsonPropertyName` attributes, by the property or field names themselves and by using the `Column` attribute.
+By default a document's field names are the EF Core property names (`FirstName`). For camelCase
+documents (`firstName`), the usual JSON convention, set `FieldNamingPolicy`:
 
-The generated SQL++ casing can be controlled via the [EFCore.NamingConventions](https://www.nuget.org/packages/EFCore.NamingConventions) library:
-```
-dotnet add package EFCore.NamingConventions --version 10.0.1
-```
-Which is added as part of configuration of the EF Core Couchbase DB Provider:
-```
+```csharp
 optionsBuilder.UseCouchbase(_clusterOptions, couchbaseDbContextOptions =>
 {
     couchbaseDbContextOptions.Bucket = "travel-sample";
     couchbaseDbContextOptions.Scope = "inventory";
+    couchbaseDbContextOptions.FieldNamingPolicy = JsonNamingPolicy.CamelCase;
 });
-optionsBuilder.UseCamelCaseNamingConvention();
 ```
 
-> [!NOTE]
-> This is a separate mechanism from the [`FieldNamingPolicy`](#ef-core-couchbase-db-provider-options)
-> option — `EFCore.NamingConventions` governs top-level entity property casing in generated SQL++
-> queries, while `FieldNamingPolicy` governs field casing inside `OwnsMany` embedded collections
-> only. Keep both consistent with your actual document casing.
+The policy applies to every field in the document: the entity's own fields, the fields that hold
+its complex and owned values, and the fields inside those at any depth. Any `JsonNamingPolicy` can
+be used, such as `JsonNamingPolicy.SnakeCaseLower`. A name set in the model is kept as written:
+`HasColumnName`, `[Column]`, `[JsonPropertyName]` or Newtonsoft.Json's `[JsonProperty("name")]` on a
+property, `ToJson("name")` for a complex or owned value, and `HasJsonPropertyName` for a property
+inside one.
 
-[Documentation](https://github.com/efcore/EFCore.NamingConventions) for EFCore.Naming Conventions is located on the Github repo. Of interest is the section on [supported naming conventions](https://github.com/efcore/EFCore.NamingConventions?tab=readme-ov-file#supported-naming-conventions).
+**Use one policy instance for all your contexts.** EF Core reuses its internal services and the
+model only for contexts with the same options, and the provider compares the policy by instance, not
+by what it does. A new policy object for each context (`new MyPolicy()` in the options lambda of
+`AddCouchbase`, which runs for every context) makes every context a new configuration: EF Core
+rebuilds its services and the model each time, and after 20 it throws
+`ManyServiceProvidersCreatedWarning`. The built-in policies (`JsonNamingPolicy.CamelCase` and the
+others) are single instances already. For your own policy, keep one in a static field:
 
+```csharp
+public sealed class LowerCaseNamingPolicy : JsonNamingPolicy
+{
+    public static LowerCaseNamingPolicy Instance { get; } = new();
+
+    public override string ConvertName(string name) => name.ToLowerInvariant();
+}
+
+// ...
+couchbaseDbContextOptions.FieldNamingPolicy = LowerCaseNamingPolicy.Instance;
+```
+
+Use `FieldNamingPolicy` rather than the
+[EFCore.NamingConventions](https://github.com/efcore/EFCore.NamingConventions) package
+(`UseSnakeCaseNamingConvention()` and the like). That package renames relational columns only: in a
+document it renames the fields at the root but leaves the fields inside complex and owned values
+under their property names, as it does for a `ToJson` column on a relational database. Since those
+documents' nested fields would not be found, a model where a naming convention renamed the root
+fields but not the nested ones fails with `CouchbaseEventId.NestedFieldNamesNotRenamedWarning`, and
+the message names the `FieldNamingPolicy` to use (`JsonNamingPolicy.SnakeCaseLower` for
+`UseSnakeCaseNamingConvention()`, for example). A model without complex or owned values is not
+affected. If the documents really do keep the property names in nested values, log or ignore the
+event:
+
+```csharp
+optionsBuilder.ConfigureWarnings(w => w.Log(CouchbaseEventId.NestedFieldNamesNotRenamedWarning));
+```
+
+When a document mixes casings, give the odd fields their names in the model, for example
+`HasJsonPropertyName("Overall")` on a property of an owned type whose fields are otherwise camelCase.
+
+If your own SDK code reads or writes the same documents, the field names must match the ones your
+serializer uses — see [Sharing documents with your own SDK code](#sharing-documents-with-your-own-sdk-code).
 
 ## Serializers
 
-The provider reads query results with **its own System.Text.Json serializer**, whatever serializer
-the cluster is configured with, so a custom serializer never affects how rows are read. This holds
-whether the provider creates the cluster or the application supplies it.
+The provider reads and writes entity documents **itself**, with its own System.Text.Json
+serializer, whatever serializer the cluster is configured with. The model alone decides a
+document's shape: field names (property names, `FieldNamingPolicy` and names set in the model),
+value formats (EF Core's type mappings and your value converters), and complex and owned values as
+nested JSON. This holds whether the provider creates the cluster or the application shares its own.
 
-What the cluster's serializer does control depends on who creates the cluster.
+The cluster's serializer applies to everything else that uses the SDK:
 
-**When the provider creates the cluster** (the default: you pass `ClusterOptions` to
-`UseCouchbase`/`AddCouchbase<TContext>` and there is no application-registered cluster):
+- your own code's KV operations and queries, on a cluster your application shares;
+- `FromSql`/`FromSqlRaw` queries into a type that is not an entity type, which are deserialized
+  directly into that type. A `FromSql` query over an entity type is read through the model like any
+  other query.
 
-- A serializer you supply with `ClusterOptions.WithSerializer(...)` that is **not** the SDK's
-  `DefaultSerializer` (for example your own `ITypeSerializer` built on Newtonsoft.Json) is kept. It
-  is used when the provider writes documents, and when `FromSql`/`FromSqlRaw` materializes results
-  into your own types.
-- If you configure no serializer, or the SDK's `DefaultSerializer`, the provider replaces it with
-  System.Text.Json. This includes a `DefaultSerializer` you constructed with your own
-  Newtonsoft.Json settings: those settings are **not** applied. To keep custom settings, supply
-  your own `ITypeSerializer` instead.
+When the provider creates the cluster and you configure no serializer (or the SDK's
+`DefaultSerializer`), it configures System.Text.Json; a serializer you supply with
+`ClusterOptions.WithSerializer(...)` is kept. A shared cluster is used exactly as your application
+registered it.
 
-**When the application shares its own cluster** (the recommended setup, see
-[Sharing a single cluster](#sharing-a-single-cluster-recommended), or a keyed cluster selected with
-`ServiceKey`): the provider uses that cluster exactly as the application registered it and does not
-replace its serializer. Configure the serializer on the application's cluster registration (the
-`services.AddCouchbase(...)`/`AddKeyedCouchbase(...)` call); whatever it is, including a
-`DefaultSerializer` with custom settings, stays in force for writes and for `FromSql` results
-materialized into your own types. The serializer on the `ClusterOptions` you pass to
-`UseCouchbase`/`AddCouchbase<TContext>` is ignored in that case.
+To shape how a value is stored, configure the model: a value converter (`HasConversion`) for the
+value, and a field name as described in [Controlling Querying Casing](#controlling-querying-casing).
+A serializer's `[JsonConverter]` attribute on a property is not applied, and model validation logs
+`CouchbaseEventId.JsonConverterAttributeIgnoredWarning` for it.
 
-Entity property values are converted by EF Core's own value converters before they are written, and
-`SerializerOptions` (see the options table above) governs scalar values inside `OwnsMany`
-collections, so most applications never need to configure a serializer at all.
+### Sharing documents with your own SDK code
+
+If your application also reads or writes these documents with the SDK directly (for example
+`collection.GetAsync(id)` followed by `ContentAs<Customer>()`), both sides must agree on the
+document's format:
+
+- **Field names.** The SDK's `DefaultSerializer` (Newtonsoft.Json), which a cluster uses when no
+  other serializer is configured, writes camelCase field names (`firstName`). Set
+  `FieldNamingPolicy = JsonNamingPolicy.CamelCase` so the provider uses the same names. With another
+  serializer, use the naming policy that matches it, or name fields explicitly with
+  `[JsonPropertyName]`/`[JsonProperty("name")]`, which both your serializer and the provider read.
+- **Values.** Dates and times are ISO 8601 strings by default on both sides. If your serializer is
+  configured differently (a custom date format, enums as strings, custom converters), configure a
+  matching value converter on the property, or the two sides will not read each other's values.

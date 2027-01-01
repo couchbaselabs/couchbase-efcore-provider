@@ -9,6 +9,31 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ### Changed
 
+- **Owned types are stored as nested JSON** (breaking for 1.x data and models). An `OwnsOne` is a
+  nested object instead of flat `Navigation_Property` fields, and every owned type is stored in its
+  owner's document. A key cannot be configured on an owned collection (EF Core rejects the model), and
+  `HasData` cannot seed owned types. `Update` of a detached owner with owned collection
+  elements throws on `SaveChanges` (EF Core's check for owned collections stored as JSON): load the
+  owner first, or use a complex collection. See [Nested data](docs/modeling.md#nested-data-complex-types-and-owned-types).
+- **The provider writes documents itself, not with the cluster's serializer** (breaking). Documents
+  are serialized from the model with System.Text.Json and written with `RawJsonTranscoder`, so a
+  custom serializer (or the SDK's Newtonsoft-based `DefaultSerializer` on a shared cluster) no longer
+  changes them. Before, such a serializer camelCased every field name and could not write complex or
+  owned values. A `FromSql` query over an entity type is now read through the model too. Shape values
+  with value converters and field names in the model; a `[JsonConverter]` attribute is not applied
+  (logged as `CouchbaseEventId.JsonConverterAttributeIgnoredWarning`). See
+  [Serializers](docs/configuration.md#serializers).
+- **`[JsonPropertyName]` and `[JsonProperty("name")]` win over `FieldNamingPolicy`**, like `[Column]`.
+- **A naming convention that renames only the root fields is rejected** when the model has complex
+  or owned values (`CouchbaseEventId.NestedFieldNamesNotRenamedWarning`, which throws by default).
+  EFCore.NamingConventions renames relational columns only, so with it the fields inside nested values
+  kept their property names and were not found in the documents. Use `FieldNamingPolicy` instead
+  (the error names the matching policy). See
+  [Controlling Querying Casing](docs/configuration.md#controlling-querying-casing).
+- **`FieldNamingPolicy` names every field in the document and defaults to `null`** (breaking). It
+  applied only to `OwnsMany` collections, with camelCase as the default. Field names are now the EF
+  Core names unless a policy is set; set `JsonNamingPolicy.CamelCase` for camelCase documents. See
+  [Controlling Querying Casing](docs/configuration.md#controlling-querying-casing).
 - **`V2` is the default document key format** (breaking for some 1.x data). For a single key of type
   `int`, `long`, `Guid` or `string`, the document key does not change. It changes for a composite key,
   and for a single key that is an enum, a date or time, a `decimal`, a floating-point number, or a
@@ -58,6 +83,8 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ### Removed
 
+- **`SerializerOptions`** (breaking). Values inside complex and owned types are read by EF Core's
+  own JSON support, so nothing uses it.
 - **`ExceptionHelper.SyncroIONotSupportedException`** (breaking). The provider no longer uses it:
   synchronous calls raise `CouchbaseEventId.SyncNotSupported` instead.
 - **`CouchbaseSequenceValueGenerator<T>`** (breaking, added in 2.0.0-beta.1). Sequence values are now
@@ -65,6 +92,10 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ### Added
 
+- **Complex types** (`ComplexProperty`, `ComplexCollection`), stored as nested JSON in the owner's
+  document, and **LINQ over nested collections** of complex and owned types (`Any`, `All`, `Count`,
+  `Where`, `Select`, `OrderBy`, `Skip`/`Take`, aggregates, indexing, `SelectMany`) at any depth. See
+  [Nested data](docs/modeling.md#nested-data-complex-types-and-owned-types).
 - **`V2` document key format** (`UseDocumentKeyFormat`, `CouchbaseDocumentKeyFormat`,
   `DocumentKeyFormat`/`DocumentKeyDelimiter`). `V2` orders key parts by `HasKey(...)` instead of the
   reverse CLR declaration order, formats them with the invariant culture, escapes the delimiter in
@@ -220,7 +251,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
   fixable at this provider's layer — it fails inside EF Core's own core query-translation code
   before any Couchbase-specific code runs, the same class of limitation as `.Contains()` below;
   use `.Any(predicate)` with an inner indexer instead. See
-  [Modeling — OwnsMany](docs/modeling.md#ownsmany).
+  [Modeling — OwnsMany](docs/modeling.md#owned-types).
 - **`.All(predicate)` and `.Count(predicate)` over a depth-1 `OwnsMany` navigation.**
   `.All(predicate)` needed no new production code — EF Core translates it as the same
   `NOT EXISTS(... WHERE NOT predicate)` shape `.Any(predicate)` already produces, so it flows
@@ -233,7 +264,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
   `OwnsMany` navigation is confirmed **not** fixable at this provider's layer — it crashes inside
   EF Core's own core query-translation code (`RelationalSqlTranslatingExpressionVisitor.ParameterValueExtractor`)
   for any relational provider once the owned collection's key is composite, EF Core's default for
-  an owned type; use `.Any(predicate)` instead. See [Modeling — OwnsMany](docs/modeling.md#ownsmany).
+  an owned type; use `.Any(predicate)` instead. See [Modeling — OwnsMany](docs/modeling.md#owned-types).
 - **Indexer/`.ElementAt()` over a depth-1 `OwnsMany` navigation** (e.g.
   `customer.ContactMethods[0].Type`). Previously fell back to EF Core's generic correlated-subquery
   + OFFSET/LIMIT translation, which — like `.Any(predicate)` before its own fix — hit the same
@@ -244,7 +275,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
   `.Any(predicate)`'s own detect/strip/render approach. Behaves like `.ElementAtOrDefault()`
   (out-of-range returns the default rather than throwing). `.Where(...).ElementAt(...)`
   compositions and indexing into a scalar collection nested inside an owned item are not yet
-  supported. See [Modeling — OwnsMany](docs/modeling.md#ownsmany).
+  supported. See [Modeling — OwnsMany](docs/modeling.md#owned-types).
 - **Scalar primitive collections (`List<T>`/`T[]`, not `OwnsMany`).** A `List<T>`/`T[]` property
   of a scalar element type mapped directly on an entity is now stored as a native JSON array
   (previously silently double-encoded as a JSON string via EF Core's default primitive-collection
@@ -260,7 +291,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
   against). Now translates to N1QL's `ANY x IN parentAlias.field SATISFIES ... END`. Nested owned
   collections (reached through another owned navigation), `.All(predicate)`, `.Count(predicate)`,
   and `.Contains()` over an owned collection are not yet supported. See
-  [Modeling — OwnsMany](docs/modeling.md#ownsmany).
+  [Modeling — OwnsMany](docs/modeling.md#owned-types).
 - **N1QL `META()` support: document metadata fields and CAS-based optimistic concurrency.**
   `[CouchbaseMeta(CouchbaseMetaField)]`/`HasCouchbaseMeta(...)` sources a property's value from
   `META(alias).id`/`.cas`/`.expiration` instead of a document field. Combined with EF Core's own

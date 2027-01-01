@@ -101,21 +101,15 @@ opt-in.
   For read-after-write consistency scoped to a *specific* prior write rather than the whole
   collection, use `ConsistentWith`/`GetMutationState()` instead — see
   [Read-your-own-writes](concurrency.md#read-your-own-writes-consistentwith).
-* **Nested data must be modeled as owned types.** Nested objects and collections are
-  persisted and queried only when configured as EF Core owned types (`OwnsOne` /
-  `OwnsMany`) or as related entities. Plain CLR objects nested on an entity that are
-  not mapped this way are ignored by EF Core.
-* **`.Any(predicate)`/`.All(predicate)`/`.Count(predicate)` over an `OwnsMany` navigation are
-  supported at any nesting depth** — both a collection declared directly on the entity being
-  queried and the *nested* case, reached through another owned navigation (e.g.
-  `c.ContactMethods.Any(m => m.Tags.Any(t => t.Key == "priority"))`, or deeper). An indexer access
-  can also appear as the innermost predicate (e.g. `c.ContactMethods.Any(m => m.Tags[0].Key ==
-  "priority")`). See [Modeling — OwnsMany](modeling.md#ownsmany).
-* **`.Contains()` directly on an `OwnsMany` navigation is not supported** — this is a crash inside
-  EF Core's own core query-translation code, not a gap in this provider's SQL generation, and
-  would reproduce for any relational provider once the owned collection's key is composite (the
-  default for an owned type). Use `.Any(predicate)` comparing individual properties instead. See
-  [Modeling — OwnsMany](modeling.md#ownsmany).
+* **Nested data must be modeled as complex types or owned types.** Nested objects and collections
+  are persisted and queried only when configured as EF Core complex types (`ComplexProperty` /
+  `ComplexCollection`) or owned types (`OwnsOne` / `OwnsMany`), both stored as nested JSON in the
+  owner's document, or as related entities. Plain CLR objects nested on an entity that are not
+  mapped this way are ignored by EF Core. See [Modeling — Nested data](modeling.md#nested-data-complex-types-and-owned-types).
+* **Owned types are always stored as nested JSON.** They cannot be mapped to their own collection
+  or split into flat fields of the owner's document, and a key cannot be configured on an owned
+  collection (EF Core's rule for owned types stored as JSON: the elements are keyed by position).
+  `HasData` seeding is not available for owned types, also by EF Core's rule.
 * **Indexer/`.ElementAt()` over a scalar primitive collection (`List<T>`/`T[]`, not `OwnsMany`)
   has no ordering guarantee beyond direct array position**, and always behaves like
   `.ElementAtOrDefault()` (an out-of-range or negative index returns the default value rather than
@@ -123,17 +117,6 @@ opt-in.
   binding over an unnested array. `.OrderBy(...).ElementAt(...)`/`.Where(...).ElementAt(...)`
   compositions and reverse-`.Contains()` over a local in-memory collection are not supported for a
   primitive collection source. See [Modeling — Primitive collections](modeling.md#primitive-collections).
-* **Indexer/`.ElementAt()` over a depth-1 `OwnsMany` navigation** (e.g.
-  `customer.ContactMethods[0].Type`) has the same `.ElementAtOrDefault()`-like out-of-range
-  behavior and the same `.Where(...).ElementAt(...)`-composition limitation as a primitive
-  collection's indexer.
-* **A direct chained indexer through two levels of `OwnsMany` is not supported** (e.g.
-  `customer.ContactMethods[0].Tags[0].Key`) — this is a crash inside EF Core's own core
-  query-translation code (`InvalidOperationException`, "could not be translated"), not a gap in
-  this provider's SQL generation, the same class of limitation as `.Contains()` over an `OwnsMany`
-  navigation above. Use `.Any(predicate)` with an inner indexer instead (e.g.
-  `customer.ContactMethods.Any(m => m.Tags[0].Key == "priority")`), which is fully supported. See
-  [Modeling — OwnsMany](modeling.md#ownsmany).
 * **A `[UnixMillisDateTime]`-mapped property cannot be compared directly against
   `DateTime.UtcNow`/`.Now`/`.Today`** — these static members have no associated property, so they
   always translate to the string-based date-function family regardless of what they're compared

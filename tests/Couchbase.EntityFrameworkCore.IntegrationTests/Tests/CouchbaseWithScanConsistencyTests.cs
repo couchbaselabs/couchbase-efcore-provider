@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Couchbase.EntityFrameworkCode.IntegrationTests.Fixtures;
 using Couchbase.EntityFrameworkCore;
 using Couchbase.EntityFrameworkCore.Extensions;
@@ -66,7 +67,8 @@ public class CouchbaseWithScanConsistencyTests(BloggingFixture fixture, ITestOut
 
             await using var readCtx = new ScanFromSqlDbContext(optionsBuilder.Options, collectionName);
             // Columns are the camelCase stored field names: this context uses
-            // UseCamelCaseNamingConvention(), and FromSqlRaw deserializes straight into the entity.
+            // FieldNamingPolicy = JsonNamingPolicy.CamelCase, and FromSqlRaw reads each column under
+            // its field name in the model.
             var sql = $"SELECT d.id, d.content FROM {DelimitKeyspace(collectionName)} AS d";
             var results = await readCtx.Entities
                 .FromSqlRaw(sql)
@@ -226,8 +228,8 @@ public class CouchbaseWithScanConsistencyTests(BloggingFixture fixture, ITestOut
                 o.Scope = fixture.ScopeName;
                 o.AutoCreateIndexes = true;
                 o.ScanConsistency = scanConsistency;
+                o.FieldNamingPolicy = JsonNamingPolicy.CamelCase;
             });
-        optionsBuilder.UseCamelCaseNamingConvention();
         optionsBuilder.ConfigureWarnings(w => w.Ignore(CoreEventId.ManyServiceProvidersCreatedWarning));
         return optionsBuilder;
     }

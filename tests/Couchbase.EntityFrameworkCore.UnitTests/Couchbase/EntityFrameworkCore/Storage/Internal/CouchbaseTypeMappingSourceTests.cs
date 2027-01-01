@@ -33,6 +33,35 @@ public class CouchbaseTypeMappingSourceTests
         _typeMappingSource = new CouchbaseTypeMappingSource(dependencies, relationalDependencies, "yyyy-MM-ddTHH:mm:ss.FFFK");
     }
 
+    // Inside a JSON container (an owned or complex type) EF Core reads and writes every value
+    // through its mapping's JSON reader/writer, so a mapping without one cannot be materialized.
+    [Theory]
+    [InlineData(typeof(int))]
+    [InlineData(typeof(long))]
+    [InlineData(typeof(byte))]
+    [InlineData(typeof(decimal))]
+    [InlineData(typeof(double))]
+    [InlineData(typeof(bool))]
+    [InlineData(typeof(string))]
+    [InlineData(typeof(char))]
+    [InlineData(typeof(DateTime))]
+    [InlineData(typeof(DateTimeOffset))]
+    [InlineData(typeof(DateOnly))]
+    [InlineData(typeof(TimeOnly))]
+    [InlineData(typeof(TimeSpan))]
+    [InlineData(typeof(Guid))]
+    [InlineData(typeof(byte[]))]
+    public void EveryMapping_HasAJsonValueReaderWriter(Type clrType)
+        => Assert.NotNull(_typeMappingSource.FindMapping(clrType)!.JsonValueReaderWriter);
+
+    [Fact]
+    public void ByteArray_JsonValue_IsTheSameBase64String()
+    {
+        var readerWriter = _typeMappingSource.FindMapping(typeof(byte[]))!.JsonValueReaderWriter!;
+
+        Assert.Equal("\"AQID\"", readerWriter.ToJsonString(new byte[] { 1, 2, 3 }));
+    }
+
     #region Numeric Types -> NUMBER
 
     [Fact]

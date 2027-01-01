@@ -53,9 +53,10 @@ public static class CouchbaseDbContextOptionsBuilderExtensions
     }
     
     /// <summary>
-    /// Sets the naming policy used to convert CLR navigation names to JSON field names for
-    /// embedded OwnsMany collections. Defaults to <see cref="JsonNamingPolicy.CamelCase"/>.
-    /// Pass <c>null</c> to use the CLR name verbatim.
+    /// Sets the naming policy applied to every document field name (see
+    /// <see cref="ICouchbaseDbContextOptionsBuilder.FieldNamingPolicy"/>), for example
+    /// <see cref="JsonNamingPolicy.CamelCase"/>. Pass <c>null</c> (the default) to use the EF Core
+    /// property and navigation names.
     /// </summary>
     public static CouchbaseDbContextOptionsBuilder UseFieldNamingPolicy(
         this CouchbaseDbContextOptionsBuilder builder,
@@ -132,7 +133,9 @@ public static class CouchbaseDbContextOptionsBuilderExtensions
             coreOptionsExtension.WarningsConfiguration
                 .TryWithExplicit(RelationalEventId.AmbientTransactionWarning, WarningBehavior.Throw)
                 // Synchronous I/O throws unless the application opts in (Ignore or Log).
-                .TryWithExplicit(CouchbaseEventId.SyncNotSupported, WarningBehavior.Throw));
+                .TryWithExplicit(CouchbaseEventId.SyncNotSupported, WarningBehavior.Throw)
+                // Nested fields under the wrong names would read as defaults and match no filter.
+                .TryWithExplicit(CouchbaseEventId.NestedFieldNamesNotRenamedWarning, WarningBehavior.Throw));
 
         ((IDbContextOptionsBuilderInfrastructure)optionsBuilder).AddOrUpdateExtension(coreOptionsExtension);
     }

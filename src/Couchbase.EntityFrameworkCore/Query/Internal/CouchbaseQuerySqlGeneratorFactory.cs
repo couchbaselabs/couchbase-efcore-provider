@@ -9,23 +9,12 @@ namespace Couchbase.EntityFrameworkCore.Query.Internal;
 public class CouchbaseQuerySqlGeneratorFactory : IQuerySqlGeneratorFactory
 {
     private readonly QuerySqlGeneratorDependencies _dependencies;
-    private readonly JsonNamingPolicy? _fieldNamingPolicy;
 
-    // JsonNamingPolicy? is captured by value at DI-registration time (see
-    // CouchbaseServiceCollectionExtensions.AddEntityFrameworkCouchbase) rather than resolving
-    // ICouchbaseDbContextOptionsBuilder here directly -- IQuerySqlGeneratorFactory is
-    // Singleton-lifetime (EF Core's own registration), while ICouchbaseDbContextOptionsBuilder is
-    // Scoped, so constructor-injecting the latter would be a captive-dependency bug.
-    public CouchbaseQuerySqlGeneratorFactory(QuerySqlGeneratorDependencies dependencies, JsonNamingPolicy? fieldNamingPolicy)
-    {
-        _dependencies = dependencies;
-        _fieldNamingPolicy = fieldNamingPolicy;
-    }
+    public CouchbaseQuerySqlGeneratorFactory(QuerySqlGeneratorDependencies dependencies)
+        => _dependencies = dependencies;
 
     public QuerySqlGenerator Create()
-    {
-        return new CouchbaseQuerySqlGenerator(_dependencies, _fieldNamingPolicy);
-    }
+        => new CouchbaseQuerySqlGenerator(_dependencies);
 }
 
 /* ************************************************************

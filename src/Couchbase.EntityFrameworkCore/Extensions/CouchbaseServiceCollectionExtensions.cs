@@ -61,19 +61,8 @@ public static class CouchbaseServiceCollectionExtensions
             sp.GetRequiredService<RelationalTypeMappingSourceDependencies>(),
             optionsExtension.DbContextOptionsBuilder.DateTimeFormat));
 
-        // Same captive-dependency concern as IRelationalTypeMappingSource above:
-        // IQuerySqlGeneratorFactory is Singleton-lifetime (EF Core's own registration), while
-        // ICouchbaseDbContextOptionsBuilder (which carries FieldNamingPolicy) is Scoped -- capture
-        // FieldNamingPolicy *by value* here instead. Must also come before TryAddCoreServices()
-        // for the same first-registration-wins reason.
-        // Same captive-dependency concern as IRelationalTypeMappingSource above:
-        // IQuerySqlGeneratorFactory is Singleton-lifetime (EF Core's own registration), while
-        // ICouchbaseDbContextOptionsBuilder (which carries FieldNamingPolicy) is Scoped -- capture
-        // FieldNamingPolicy *by value* here instead. Must also come before TryAddCoreServices()
-        // for the same first-registration-wins reason.
-        serviceCollection.TryAddSingleton<IQuerySqlGeneratorFactory>(sp => new CouchbaseQuerySqlGeneratorFactory(
-            sp.GetRequiredService<QuerySqlGeneratorDependencies>(),
-            optionsExtension.DbContextOptionsBuilder.FieldNamingPolicy));
+        // Registered before TryAddCoreServices() for the same first-registration-wins reason.
+        serviceCollection.TryAddSingleton<IQuerySqlGeneratorFactory, CouchbaseQuerySqlGeneratorFactory>();
 
         var builder = new EntityFrameworkRelationalServicesBuilder(serviceCollection)
             .TryAdd<IDatabaseProvider, DatabaseProvider<CouchbaseOptionsExtension>>()

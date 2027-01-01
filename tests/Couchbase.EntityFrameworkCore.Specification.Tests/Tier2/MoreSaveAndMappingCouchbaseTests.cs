@@ -155,7 +155,27 @@ public class CustomConvertersCouchbaseTest(CustomConvertersCouchbaseTest.CustomC
         protected override void OnModelCreating(ModelBuilder modelBuilder, DbContext context)
         {
             base.OnModelCreating(modelBuilder, context);
+            DropOwnedSeedData(modelBuilder);
             CouchbaseSpecModel.Apply(modelBuilder, context);
+        }
+
+        // EF's fixture seeds Parent and its owned OwnedWithConverter with HasData. EF Core rejects
+        // HasData on a type stored as JSON, which every owned type is in this provider, and on an
+        // owner whose seed objects carry the owned navigation, so these seeds would fail the whole
+        // class at model validation. The provider does not insert HasData seeds anyway
+        // (has-data-not-seeded), so dropping them changes no test's data. EF Core has no API to
+        // remove seed data, so clear its list directly.
+        private static void DropOwnedSeedData(ModelBuilder modelBuilder)
+        {
+            var dataField = typeof(Microsoft.EntityFrameworkCore.Metadata.Internal.EntityType)
+                    .GetField("_data", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?? throw new InvalidOperationException("EF Core's EntityType no longer has a _data field for seed data.");
+
+            foreach (var entityType in modelBuilder.Model.GetEntityTypes()
+                         .Where(e => e.IsOwned() || e.GetNavigations().Any(n => n.ForeignKey.IsOwnership && !n.IsOnDependent)))
+            {
+                dataField.SetValue(entityType, null);
+            }
         }
     }
 }

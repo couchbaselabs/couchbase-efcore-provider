@@ -259,133 +259,122 @@ var post = await context.Posts
 Adding/removing an entity from a skip-navigation collection and calling `SaveChangesAsync()`
 writes/deletes the corresponding hidden join document, the same as any other tracked change.
 
-## Owned Entity Types
+## Nested data: complex types and owned types
 
-Owned types (`OwnsOne` for a single embedded object, `OwnsMany` for an embedded array) are the
-provider's primary way of modeling nested data — see [Limitations](limitations.md) for why
-(document-database nested data generally needs to be an owned type rather than a separate,
-independently-queryable entity).
+A document's nested objects and arrays map to EF Core **complex types** or **owned types**. Both
+are stored as nested JSON in their owner's document, at any depth, and queried with SQL++ paths
+into it:
 
-### OwnsOne
-
-```
-modelBuilder.Entity<Customer>().OwnsOne(c => c.Address);
-```
-
-By default, `OwnsOne` uses EF Core's standard relational table-splitting — the owned type's
-scalar properties round-trip as flat `owner_property`-style fields in the same document (e.g.
-`Address.Street` becomes an `address_Street` field). This works for any document this provider
-itself writes.
-
-The provider **additionally** reads a genuinely nested JSON object for the same navigation, when
-one is present — useful for documents from elsewhere that store the owned data as a real nested
-object rather than flat fields (Couchbase's own `travel-sample` dataset is a good example:
-`Hotel.Geo` is stored as `{"geo": {"lat": ..., "lon": ..., "accuracy": ...}}`, not flat
-`geo_Lat`/`geo_Lon`/`geo_Accuracy` fields):
-
-```
-modelBuilder.Entity<Hotel>().OwnsOne(h => h.Geo);
-```
-
-This is purely additive — if the nested object is absent (e.g. a document this provider wrote,
-which uses the flat fields), the flat-column values are used as normal; nothing needs to be
-configured differently for either case, and both can coexist across different documents in the
-same collection.
-
-### OwnsMany
-
-```
-modelBuilder.Entity<Customer>().OwnsMany(c => c.ContactMethods);
-```
-
-Unlike `OwnsOne`, `OwnsMany` always stores its items as a genuinely nested JSON array on the
-owner's document (there's no relational equivalent to table-split an array into). Owned
-collections can nest to arbitrary depth — an `OwnsMany` inside an `OwnsOne` inside another
-`OwnsMany`, and so on:
-
-```
-modelBuilder.Entity<Customer>().OwnsMany(c => c.ContactMethods, cm =>
+```json
 {
-    cm.OwnsOne(m => m.Label);
-    cm.OwnsMany(m => m.Tags, t =>
-    {
-        t.OwnsMany(t => t.Audits);
-    });
+  "Id": 1,
+  "Name": "Ada",
+  "Address": { "Street": "1 Main St", "Country": { "Code": "FR" } },
+  "ContactMethods": [
+    { "Kind": "email", "Tags": [ { "Name": "work" } ] },
+    { "Kind": "phone", "Tags": [] }
+  ]
+}
+```
+
+Prefer complex types for new models: they are values with no identity of their own, which is what
+nested JSON is. Use owned types when the nested objects need EF Core's change tracking as
+entities, or when an existing model already uses them.
+
+Nothing needs to be configured for either to be stored as JSON: the provider maps every complex
+property and every owned navigation to a nested field named after the property or navigation.
+`ToJson("name")` names the field explicitly. Owned types cannot be mapped to their own collection
+or split into flat fields of the owner's document; nested JSON is the only mapping.
+
+### Complex types
+
+```csharp
+modelBuilder.Entity<Customer>(b =>
+{
+    b.ComplexProperty(c => c.Address, a => a.ComplexProperty(x => x.Country));
+    b.ComplexCollection(c => c.Reviews);
 });
 ```
 
-The collection property can be typed as `List<T>` or `HashSet<T>` — both are fully supported.
+A complex property is a nested object; a complex collection (`List<T>`) is a nested array of
+objects. Two complex values are equal when all their
+properties are equal, so a query can compare a whole value:
+`Where(c => c.Address == new Address { ... })`.
 
-`.Any(predicate)` and predicate-less `.Any()` are supported for a depth-1 `OwnsMany` navigation
-(a collection declared directly on the entity being queried), translating to N1QL's
-`ANY x IN parentAlias.field SATISFIES ... END` rather than a real `EXISTS` subquery, since the
-collection is a JSON array already embedded in the current document rather than a separate
-keyspace to correlate against:
+### Owned types
 
 ```csharp
-var withPhone = await context.Customers
-    .Where(c => c.ContactMethods.Any(m => m.Type == "phone"))
+modelBuilder.Entity<Customer>(b =>
+{
+    b.OwnsOne(c => c.Address, a => a.OwnsOne(x => x.Country));
+    b.OwnsMany(c => c.ContactMethods, m => m.OwnsMany(x => x.Tags));
+});
+```
+
+`OwnsOne` is a nested object and `OwnsMany` a nested array. The collection property can be typed as
+`List<T>`, `HashSet<T>` or another `ICollection<T>`.
+
+The elements of an owned collection are identified by their position in the array, which EF Core
+tracks as a shadow key. **A key cannot be configured on an owned collection** (`HasKey` in an
+`OwnsMany`): EF Core rejects the model, as it does on every provider for owned types stored as
+JSON. A property such as `Id` on the element type is stored as an ordinary field of the element.
+
+Because those positions are known only for entities the context tracks, **`Update` cannot take a
+detached owner with owned collection elements**: `SaveChanges` throws, saying the value
+of the shadow key property `__synthesizedOrdinal` is unknown. This is EF Core's rule for owned
+collections stored as JSON. Load the owner and change it, use `Add` for a new owner, or model the
+collection as a complex collection (`ComplexCollection`), which has no key and can be updated
+detached.
+
+### Saving
+
+Changing anything inside a complex or owned value, at any depth, rewrites the owner's whole
+document when `SaveChanges` runs, with the same optimistic concurrency check as any other change
+to the owner (see [Concurrency](concurrency.md)).
+
+### Querying
+
+Filters, projections and orderings reach into nested values with SQL++ paths:
+
+```csharp
+var french = await context.Customers
+    .Where(c => c.Address.Country.Code == "FR")
     .ToListAsync();
 ```
 
-`.All(predicate)` and `.Count(predicate)` (with or without a predicate) are also supported for a
-depth-1 `OwnsMany` navigation:
+```sql
+SELECT ... FROM `bucket`.`scope`.`customers` AS `c`
+WHERE `c`.`Address`.`Country`.`Code` = 'FR'
+```
+
+LINQ operators over a complex or owned collection read the nested array directly: `Any`, `All`,
+`Count`, `Contains`, `Where`, `Select`, `OrderBy`, `Skip`/`Take`, aggregates such as `Max`, and
+indexing (`c.ContactMethods[0]`, also chained through nested collections). They compose to any
+depth:
 
 ```csharp
-var allEmail = await context.Customers
-    .Where(c => c.ContactMethods.All(m => m.Type == "email"))
-    .ToListAsync();
-
-var twoOrMorePhones = await context.Customers
-    .Where(c => c.ContactMethods.Count(m => m.Type == "phone") >= 2)
+var tagged = await context.Customers
+    .Where(c => c.ContactMethods.Any(m => m.Tags.Any(t => t.Name == "work")))
     .ToListAsync();
 ```
 
-`.All(predicate)` translates via the same `ANY ... SATISFIES ... END` mechanism as `.Any()` (EF
-Core itself expresses `.All(predicate)` as a negated `.Any(x => !predicate(x))`, so it needs no
-separate translation). `.Count(predicate)`/`.Count()` translate to a correlated
-`(SELECT RAW COUNT(*) FROM parentAlias.field AS alias [WHERE predicate])[0]` subquery.
-
-**`.Contains()` directly on an `OwnsMany` navigation is not supported** — not a limitation of this
-provider's SQL generation, but a crash inside EF Core's own core query-translation code
-(`RelationalSqlTranslatingExpressionVisitor.ParameterValueExtractor`) that reproduces for any
-relational provider once the owned collection's key is composite (owner key + declared key, EF
-Core's default for an owned type): it can't read the shadow foreign-key property's value off an
-arbitrary (tracked or untracked) `ContactMethod` instance to build the comparison, since a shadow
-property has no CLR getter to read from. `.Any(predicate)` (comparing individual properties, not
-the whole entity) is the supported alternative.
-
-`.Any(predicate)`/`.All(predicate)`/`.Count(predicate)` also work when the target collection is
-reached through *another* owned navigation (nested, depth > 1), e.g.:
-
-```csharp
-var withPriorityTag = await context.Customers
-    .Where(c => c.ContactMethods.Any(m => m.Tags.Any(t => t.Key == "priority")))
-    .ToListAsync();
+```sql
+WHERE EXISTS (
+    SELECT 1 FROM `c`.`ContactMethods` AS `m`
+    WHERE EXISTS (SELECT 1 FROM `m`.`Tags` AS `t` WHERE `t`.`Name` = 'work'))
 ```
 
-This needs no special-cased translation: each level's `ANY ... SATISFIES ... END` (or correlated
-`COUNT` subquery) is rendered relative to the enclosing level's own array alias, so the same
-mechanism just recurses naturally to any depth. An indexer access can also appear as the
-innermost predicate, e.g. `c.ContactMethods.Any(m => m.Tags[0].Key == "priority")`.
+`SelectMany` over a collection is an `UNNEST`, and projecting a collection keeps the array's order.
+A tracking query cannot project owned entities without their owner (EF Core's rule for owned
+types); add `AsNoTracking()`, or use complex types.
 
-Indexer/`.ElementAt()` access is also supported for a depth-1 `OwnsMany` navigation, translating
-to N1QL's native `parentAlias.field[index].propertyName` array subscript:
+### Field names
 
-```csharp
-var customersWithEmailFirst = await context.Customers
-    .Where(c => c.ContactMethods[0].Type == "email")
-    .ToListAsync();
-```
-
-As with a scalar [primitive collection](#primitive-collections)'s indexer, this always behaves
-like `.ElementAtOrDefault()` — an out-of-range index is excluded/returns default rather than
-throwing. `.Where(...).ElementAt(...)` composed before the index is not supported. **A direct
-chained indexer through two levels of `OwnsMany`** (e.g. `customer.ContactMethods[0].Tags[0].Key`,
-as opposed to an indexer appearing inside a `.Any(predicate)` as shown above) **is not
-supported** — this fails inside EF Core's own core query-translation code before any
-Couchbase-specific code runs, the same class of limitation as `.Contains()` above. Use
-`.Any(predicate)` with an inner indexer instead.
+A nested field's name is the property or navigation name, unless the model names it:
+`ToJson("name")` for a whole complex or owned value, `HasJsonPropertyName("name")` or
+`[JsonPropertyName("name")]` for a property inside one. To name every field in the document with a
+policy instead, such as camelCase, set
+[`FieldNamingPolicy`](configuration.md#controlling-querying-casing).
 
 ### Field-backed access
 

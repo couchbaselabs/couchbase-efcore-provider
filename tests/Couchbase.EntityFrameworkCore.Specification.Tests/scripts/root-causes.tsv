@@ -8,6 +8,15 @@
 key-not-creation-order	Values differ	The test expects sequence-generated keys in creation order; each query node caches its own block of values, so a later save can get a smaller key	CBEF-145		key-not-creation-order.txt
 model-table-splitting	does not support table splitting	The model maps two entity types to one collection (table splitting), which the provider rejects
 model-tpt	uses table-per-type \(TPT\) mapping	The model uses TPT, which the provider rejects
+owned-mapped-to-table	is mapped to JSON and also to a table or view	The fixture maps an owned type to its own table (separate tables or table splitting); the provider stores every owned type as JSON in its owner's document
+json-has-data	'HasData' is not supported for entities mapped to JSON	The fixture seeds an owned type with HasData, which EF Core rejects for types stored as JSON (every owned type, in this provider)
+json-concurrency-token	configured as a concurrency token, but the type is mapped to JSON	The fixture makes a property of an owned type a concurrency token, which EF Core rejects for types stored as JSON
+json-collection-key	Explicitly configured primary keys are not supported on entities stored in JSON collections	The fixture configures a key on an owned collection, which EF Core rejects for collections stored as JSON
+json-collection-ordinal-key	__synthesizedOrdinal	The test expects an owned collection keyed by its own property; stored as JSON, EF Core keys the elements by position (a shadow __synthesizedOrdinal), so the test's error messages and detached saves differ
+json-navigation-to-entity	is mapped to JSON and has a navigation to a non-owned entity	The fixture gives an owned type a navigation to a non-owned entity, which EF Core does not support for types stored as JSON
+json-partial-update	does not support partial updates with ExecuteUpdate within JSON columns	ExecuteUpdate cannot set a property inside a complex or owned value: the provider does not implement EF Core's partial JSON updates
+tpc-json-union	Object reference not set to an instance of an object	EF Core 10 bug: a TPC query from a base type throws when a derived type has a complex property stored as JSON (the union looks up a table column for it; fixed on EF Core's main branch)		CreateRootSelectExpressionCore
+json-collection-not-loaded	Assert.True\(\) Failure	EF Core does not mark an owned collection stored as JSON as loaded after a query (its JSON include never calls SetNavigationIsLoaded), so the test's IsLoaded check fails		Eager_load_one_to_many_.*collection_of_owned_types
 seed-doc-exists	Insert failed for key .*\n.*DocumentExistsException	Seeding inserts a key that already exists (owned types with explicit keys, among others)
 split-query	SplitQueryResultCoordinator	Split queries are compiled with the single-query coordinator
 proxies-harness	AddEntityFrameworkProxies	Test harness: the internal service provider lacks EF proxies
@@ -24,7 +33,6 @@ ambient-transaction	An ambient transaction has been detected	Ambient (System.Tra
 transaction-connection	transaction is not associated with the current connection	A transaction from another connection is rejected (UseTransaction with an external DbTransaction)
 unsupported-clr-type	could not be mapped because the database provider does not support this type	The model uses a CLR type the provider has no mapping for (spatial types, among others)
 bare-keyspace	Invalid keyspace format	A bare collection name reaches the query or save path (the model was built without a full keyspace)
-owned-generated-key	is the generated property '[^']*' without the owner	An owned type keyed by its own generated property, without the owner's key, is rejected on save (#196)
 values-constructor	syntax error .*at: VALUES	A VALUES row constructor is emitted (inline collections), which SQL++ does not support
 bitwise-operator	syntax error .*at: [&|^~]	A bitwise operator (&, |) is emitted; SQL++ uses BITAND()/BITOR()
 typed-literal	syntax error .*(DATE|TIME|TIMESTAMP|DATETIME|DATETIMEOFFSET) ', at: '	Typed date/time literals (DATE '...', TIMESTAMP '...') are emitted, which SQL++ does not support
@@ -40,6 +48,7 @@ untranslated-linq	could not be translated	A LINQ operator or method has no SQL++
 projected-value-null	Values differ\nExpected: .*\nActual:\s+null\s*$	A projected value reads back as null: a complex or owned member projected on its own (the document shape), and a conditional EF Core optimizes to a column (needs diagnosis)		TestOutputWrapper
 reader-dbnull	Object cannot be cast from DBNull	The reader returns null for a non-nullable value (a missing field read as int)
 reader-json-object	actual value was of type 'System.Text.Json.JsonElement'	The reader returns a JSON object where a scalar is expected (aggregate subquery in a projection)
+json-setop-cast	Unable to cast object of type 'Microsoft\.EntityFrameworkCore\.Query\.JsonQueryExpression' to type 'Microsoft\.EntityFrameworkCore\.Query\.SqlExpressions\.SqlExpression'	EF Core: a set operation over two different complex types stored as JSON throws InvalidCastException, not the InvalidOperationException the test expects (both reject the query)
 reader-empty-json	The empty string is not valid JSON	A set operation over complex types reads an empty JSON value
 reader-ordinal	Ordinal \d+ is out of range	Reader ordinal out of range (GroupBy with Include)
 property-save-behavior		The save path ignores PropertySaveBehavior (BeforeSave/AfterSave Ignore and Throw): every property is written		StoreGeneratedTestBase

@@ -184,31 +184,33 @@ public class TravelSampleFixture : CouchbaseFixture<TravelSampleDbContext>
         public string Accuracy { get; set; }
     }
 
+    // travel-sample writes every rating as a JSON double (5.0), though the values are whole
+    // numbers, so they are mapped as doubles.
     public class Ratings
     {
         [JsonPropertyName("Service")]
-        public int? Service { get; set; }
+        public double? Service { get; set; }
 
         [JsonPropertyName("Cleanliness")]
-        public int? Cleanliness { get; set; }
+        public double? Cleanliness { get; set; }
 
         [JsonPropertyName("Check in / front desk")]
-        public int? CheckInFrontDesk { get; set; }
+        public double? CheckInFrontDesk { get; set; }
 
         [JsonPropertyName("Overall")]
-        public int? Overall { get; set; }
+        public double? Overall { get; set; }
 
         [JsonPropertyName("Value")]
-        public int? Value { get; set; }
+        public double? Value { get; set; }
 
         [JsonPropertyName("Rooms")]
-        public int? Rooms { get; set; }
+        public double? Rooms { get; set; }
 
         [JsonPropertyName("Location")]
-        public int? Location { get; set; }
+        public double? Location { get; set; }
 
         [JsonPropertyName("Sleep Quality")]
-        public int? SleepQuality { get; set; }
+        public double? SleepQuality { get; set; }
     }
 
     public class Review

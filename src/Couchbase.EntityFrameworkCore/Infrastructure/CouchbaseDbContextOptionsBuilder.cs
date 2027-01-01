@@ -49,7 +49,8 @@ public class CouchbaseDbContextOptionsBuilder : ICouchbaseDbContextOptionsBuilde
 
     public bool AutoCreateIndexes { get; set; }
 
-    public JsonNamingPolicy? FieldNamingPolicy { get; set; } = JsonNamingPolicy.CamelCase;
+    /// <inheritdoc cref="ICouchbaseDbContextOptionsBuilder.FieldNamingPolicy"/>
+    public JsonNamingPolicy? FieldNamingPolicy { get; set; }
 
     private string _dateTimeFormat = "yyyy-MM-ddTHH:mm:ss.FFFK";
     private string _goDateTimeFormat = DotNetToGoDateFormatConverter.Convert("yyyy-MM-ddTHH:mm:ss.FFFK");
@@ -68,8 +69,6 @@ public class CouchbaseDbContextOptionsBuilder : ICouchbaseDbContextOptionsBuilde
     }
 
     public string GoDateTimeFormat => _goDateTimeFormat;
-
-    public JsonSerializerOptions? SerializerOptions { get; set; }
 
     public CouchbaseDocumentKeyFormat DocumentKeyFormat { get; set; } = CouchbaseDocumentKeyFormat.V2;
 
@@ -175,11 +174,18 @@ public interface ICouchbaseDbContextOptionsBuilder
     public bool AutoCreateIndexes { get; set; }
 
     /// <summary>
-    /// Controls how CLR navigation names are converted to JSON field names when reading and
-    /// writing OwnsMany embedded collections. Defaults to <see cref="JsonNamingPolicy.CamelCase"/>
-    /// to match the Couchbase SDK's default serializer (<c>JsonSerializerDefaults.Web</c>).
-    /// Set to <c>null</c> to use the CLR name verbatim (PascalCase), or supply a custom policy
-    /// such as <see cref="JsonNamingPolicy.SnakeCaseLower"/>.
+    /// The naming policy applied to every document field name: an entity's own fields, its
+    /// complex properties and owned navigations (stored as nested JSON), and the fields inside them
+    /// at every depth. Null (the default) uses the EF Core property and navigation names; set
+    /// <see cref="JsonNamingPolicy.CamelCase"/> for camelCase fields, or any other policy such as
+    /// <see cref="JsonNamingPolicy.SnakeCaseLower"/>. The policy is applied in the model, so a name
+    /// configured explicitly (<c>HasColumnName</c>, <c>HasJsonPropertyName</c>, <c>ToJson("name")</c>
+    /// or <c>[JsonPropertyName]</c>) is kept as written.
+    /// <para>
+    /// Use one policy instance for every context (a static field for your own policy): the policy is
+    /// compared by instance when EF Core decides whether contexts share their internal services and
+    /// model, so a new instance for each context rebuilds them each time.
+    /// </para>
     /// </summary>
     public JsonNamingPolicy? FieldNamingPolicy { get; set; }
 
@@ -230,15 +236,6 @@ public interface ICouchbaseDbContextOptionsBuilder
     /// <c>_</c> and this setting is ignored. Cannot be <c>\</c>, a control character or a surrogate character.
     /// </summary>
     public char DocumentKeyDelimiter { get; set; }
-
-    /// <summary>
-    /// <see cref="JsonSerializerOptions"/> used when deserializing scalar values inside
-    /// OwnsMany embedded collections. Defaults to <c>null</c>, which causes the provider to
-    /// use <c>JsonSerializerDefaults.Web</c> — the same defaults the Couchbase SDK applies.
-    /// Supply a custom instance to match a non-default serializer configured on the SDK
-    /// (e.g. custom converters, different enum handling, or a different naming policy).
-    /// </summary>
-    public JsonSerializerOptions? SerializerOptions { get; set; }
 
     /// <summary>
     /// The N1QL scan consistency applied to the N1QL queries the provider executes — LINQ

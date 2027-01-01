@@ -26,6 +26,13 @@ public class CouchbaseModelBuilderComplexTypeTest(CouchbaseModelBuilderFixture f
 {
     protected override ModelBuilderTest.TestModelBuilder CreateModelBuilder(Action<ModelConfigurationBuilder>? configure = null)
         => new ModelBuilderTest.GenericTestModelBuilder(Fixture, configure!);
+
+    // The relational base expects this model to fail: several complex properties of one type,
+    // flattened into one table, give colliding column names. The provider stores each complex
+    // property as its own nested JSON field, so nothing collides and the model builds.
+    [ConditionalFact(Skip = "Not applicable: complex types are stored as nested JSON, so their columns cannot collide")]
+    public override void Complex_properties_can_be_configured_by_type()
+        => base.Complex_properties_can_be_configured_by_type();
 }
 
 public class CouchbaseModelBuilderComplexCollectionTest(CouchbaseModelBuilderFixture fixture)

@@ -23,15 +23,17 @@ public class TravelSampleDbContext(DbContextOptions<TravelSampleDbContext> optio
         modelBuilder.Entity<TravelSampleFixture.Airline>().HasKey(x=>new {x.Type, x.Id});
         modelBuilder.Entity<TravelSampleFixture.DestinationAirport>().HasNoKey();
 
-        // Reviews/Addresses are embedded arrays, which OwnsMany reads via the provider's
-        // JSON-based owned-collection materializer, so they round-trip correctly.
+        // Reviews, Addresses and Geo are nested JSON (owned types are stored as JSON), named in
+        // camelCase like every field (see CouchbaseFixture). travel-sample writes a review's ratings
+        // in PascalCase ({"ratings":{"Overall":4.0}}), so those fields are named explicitly.
         modelBuilder.Entity<TravelSampleFixture.User>().OwnsMany(u => u.Addresses);
-        modelBuilder.Entity<TravelSampleFixture.Hotel>().OwnsMany(h => h.Reviews, r => r.OwnsOne(rv => rv.Ratings));
-
-        // Geo is a single embedded object, not an array. OwnsOne's own flat "geo_Lat"/"geo_Lon"
-        // table-split columns never match travel-sample's genuinely nested geo object
-        // ({"geo":{"lat":...}}), but CouchbaseOwnedCollectionMaterializer.PopulateReference
-        // overrides those flat-column reads with the nested JSON when present.
+        modelBuilder.Entity<TravelSampleFixture.Hotel>().OwnsMany(h => h.Reviews, r => r.OwnsOne(rv => rv.Ratings, ratings =>
+        {
+            foreach (var property in typeof(TravelSampleFixture.Ratings).GetProperties())
+            {
+                ratings.Property(property.Name).HasJsonPropertyName(property.Name);
+            }
+        }));
         modelBuilder.Entity<TravelSampleFixture.Hotel>().OwnsOne(h => h.Geo);
 
         // PublicLikes is a scalar primitive collection (List<string>, not OwnsMany) -- its

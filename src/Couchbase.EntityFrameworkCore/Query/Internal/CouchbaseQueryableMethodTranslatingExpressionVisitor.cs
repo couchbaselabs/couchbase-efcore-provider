@@ -247,6 +247,47 @@ public class CouchbaseQueryableMethodTranslatingExpressionVisitor : RelationalQu
     }
 
     /// <summary>
+    /// Expands a JSON collection (an owned or complex collection stored as nested JSON) into one row
+    /// per element, so that LINQ operators over it (<c>Any</c>, <c>Count</c>, <c>Where</c>, indexing,
+    /// projection) compose through EF Core's own relational machinery: the provider's counterpart of
+    /// SQL Server's <c>OPENJSON</c> and SQLite's <c>json_each</c>, built the way SQL Server builds its
+    /// own. See <see cref="CouchbaseJsonArrayExpression"/>.
+    /// </summary>
+    protected override ShapedQueryExpression TransformJsonQueryToTable(JsonQueryExpression jsonQueryExpression)
+    {
+        var lastNamedPathSegment = jsonQueryExpression.Path.LastOrDefault(ps => ps.PropertyName is not null);
+        var tableAlias = _sqlAliasManager.GenerateTableAlias(lastNamedPathSegment.PropertyName ?? jsonQueryExpression.JsonColumn.Name);
+        var jsonArrayExpression = new CouchbaseJsonArrayExpression(tableAlias, jsonQueryExpression.JsonColumn, jsonQueryExpression.Path);
+        var ordinalTypeMapping = _typeMappingSource.FindMapping(typeof(int))!;
+
+#pragma warning disable EF1001 // CreateSelect over a JSON query is an internal API, as SQL Server and SQLite use it.
+        var selectExpression = CreateSelect(
+            jsonQueryExpression,
+            jsonArrayExpression,
+            CouchbaseJsonArrayExpression.OrdinalColumnName,
+            typeof(int),
+            ordinalTypeMapping);
+#pragma warning restore EF1001
+
+        selectExpression.AppendOrdering(
+            new OrderingExpression(
+                selectExpression.CreateColumnExpression(
+                    jsonArrayExpression,
+                    CouchbaseJsonArrayExpression.OrdinalColumnName,
+                    typeof(int),
+                    ordinalTypeMapping,
+                    columnNullable: false),
+                ascending: true));
+
+        return new ShapedQueryExpression(
+            selectExpression,
+            new RelationalStructuralTypeShaperExpression(
+                jsonQueryExpression.StructuralType,
+                new ProjectionBindingExpression(selectExpression, new ProjectionMember(), typeof(ValueBuffer)),
+                false));
+    }
+
+    /// <summary>
     /// Expands a scalar "primitive collection" property (e.g. <c>List&lt;string&gt; Tags</c>
     /// mapped directly to a JSON array field, not via <c>OwnsMany</c>) into a queryable rowset,
     /// modeled on SQLite's <c>TranslatePrimitiveCollection</c> (<c>json_each</c>-based)

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Couchbase.EntityFrameworkCode.IntegrationTests.Fixtures;
 using Couchbase.EntityFrameworkCore;
 using Couchbase.EntityFrameworkCore.Extensions;
@@ -93,14 +94,9 @@ public class CouchbaseConsistentWithTests(BloggingFixture fixture, ITestOutputHe
             // single identifier (a bucket literally named "bucket.scope.collection"), which is the
             // exact "No bucket named ..." 12003 error this used to produce.
             // Columns are referenced by their camelCase STORED field name ("id"/"content"), not
-            // the CLR property name -- this DbContext uses UseCamelCaseNamingConvention() (see
-            // CreateOptionsBuilder), and the FromSqlRaw path deserializes rows into T DIRECTLY via
-            // the Couchbase SDK's own SystemTextJsonSerializer (not this provider's own
-            // alias-based materializer), which matches JSON keys against camelCase-converted CLR
-            // property names WITHOUT a case-insensitive fallback. A raw SQL column reference that
-            // doesn't match the stored casing silently deserializes to that property's CLR default
-            // instead of throwing -- confirmed by writing "Id"/"Content" (PascalCase, unconverted)
-            // in an earlier draft of this test and observing every property come back blank.
+            // the CLR property name -- this DbContext uses FieldNamingPolicy = JsonNamingPolicy.CamelCase
+            // (see CreateOptionsBuilder), and FromSqlRaw reads each column under its field name in the
+            // model, so a column referenced in another casing would not be found.
             var sql = $"SELECT d.id, d.content FROM {DelimitKeyspace(collectionName)} AS d WHERE d.id = {{0}}";
             var query = readCtx.Entities
                 .FromSqlRaw(sql, id)
@@ -142,7 +138,7 @@ public class CouchbaseConsistentWithTests(BloggingFixture fixture, ITestOutputHe
             using var command = (CouchbaseCommand)connection.CreateCommand();
             command.ConsistentWith = mutationState;
             // Columns referenced by their camelCase STORED field name -- see the FromSqlRaw
-            // test's comment for why (this DbContext uses UseCamelCaseNamingConvention()).
+            // test's comment for why (this DbContext uses FieldNamingPolicy = JsonNamingPolicy.CamelCase).
             command.CommandText = $"SELECT d.id, d.content FROM {DelimitKeyspace(collectionName)} AS d WHERE d.id = $id";
             command.Parameters.AddWithValue("$id", id);
 
@@ -200,11 +196,10 @@ public class CouchbaseConsistentWithTests(BloggingFixture fixture, ITestOutputHe
                 // ConsistentWith actually matter" question moot by making every write immediately
                 // visible on its own.
                 o.ScanConsistency = QueryScanConsistency.NotBounded;
+                // camelCase stored fields, so the FromSqlRaw/ADO.NET raw-SQL column references
+                // below must use the stored casing ("id"/"content").
+                o.FieldNamingPolicy = JsonNamingPolicy.CamelCase;
             });
-        // Needed so the FromSqlRaw/ADO.NET raw-SQL column references (which must match the
-        // ACTUAL stored field casing) line up with what gets written -- see the FromSqlRaw
-        // test's comment for why this matters for those two paths specifically.
-        optionsBuilder.UseCamelCaseNamingConvention();
         optionsBuilder.ConfigureWarnings(w => w.Ignore(CoreEventId.ManyServiceProvidersCreatedWarning));
         return optionsBuilder;
     }

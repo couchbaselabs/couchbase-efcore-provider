@@ -1,8 +1,12 @@
+using Couchbase.EntityFrameworkCore.Diagnostics.Internal;
+using System.Reflection;
+using System.Text.Json;
 using Couchbase.EntityFrameworkCore.ValueGeneration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Metadata.Conventions;
 
 namespace Couchbase.EntityFrameworkCore.Infrastructure.Internal;
 
@@ -18,6 +22,168 @@ public class CouchbaseModelValidator : RelationalModelValidator
         ValidateNoTablePerType(model);
         base.Validate(model, logger);
         ValidateSequenceTypes(model);
+        WarnOnJsonConverterAttributes(model, logger);
+        ValidateNestedFieldNames(model, logger);
+    }
+
+    /// <summary>
+    /// Naming rules that a naming convention may have applied to the root fields, in the order they
+    /// are suggested when several fit. Each name is how the error message names the matching
+    /// <c>FieldNamingPolicy</c>.
+    /// </summary>
+    private static readonly (string Policy, Func<string, string> Rename)[] NamingRules =
+    [
+        ("a single shared instance of a JsonNamingPolicy whose ConvertName returns name.ToLowerInvariant()", static n => n.ToLowerInvariant()),
+        ("JsonNamingPolicy.SnakeCaseLower", JsonNamingPolicy.SnakeCaseLower.ConvertName),
+        ("JsonNamingPolicy.CamelCase", JsonNamingPolicy.CamelCase.ConvertName),
+        ("a single shared instance of a JsonNamingPolicy whose ConvertName returns name.ToUpperInvariant()", static n => n.ToUpperInvariant()),
+        ("JsonNamingPolicy.SnakeCaseUpper", JsonNamingPolicy.SnakeCaseUpper.ConvertName),
+        ("JsonNamingPolicy.KebabCaseLower", JsonNamingPolicy.KebabCaseLower.ConvertName),
+        ("JsonNamingPolicy.KebabCaseUpper", JsonNamingPolicy.KebabCaseUpper.ConvertName),
+    ];
+
+    /// <summary>
+    /// A naming convention that renames relational columns (EFCore.NamingConventions, or an
+    /// application's own) renames the fields at the root of a document but not the fields inside its
+    /// nested JSON, which EF Core does not treat as columns. In a document every field is JSON, so the
+    /// application means every field, and the nested ones would not be found: reads would return
+    /// default values and filters would match nothing. Fail instead (the event throws by default).
+    /// </summary>
+    /// <remarks>
+    /// A root field counts as renamed by a naming convention when a convention gave it a column name
+    /// that differs from the property name only in case and separators. The rules that produce every
+    /// such name tell which nested names the convention would have changed; a nested property counts
+    /// when it has no field name of its own and every such rule would rename it. The check needs the
+    /// configuration sources of the model's annotations, which a compiled model does not keep.
+    /// </remarks>
+    private static void ValidateNestedFieldNames(IModel model, IDiagnosticsLogger<DbLoggerCategory.Model.Validation> logger)
+    {
+        var renamed = new List<(string Path, string Property, string Field)>();
+        foreach (var entityType in model.GetEntityTypes().Where(e => !e.IsOwned()))
+        {
+            foreach (var property in entityType.GetDeclaredProperties())
+            {
+                if (property.FindAnnotation(RelationalAnnotationNames.ColumnName) is IConventionAnnotation
+                    {
+                        Value: string field
+                    } annotation
+                    && annotation.GetConfigurationSource() == ConfigurationSource.Convention
+                    && field != property.Name
+                    && WithoutCaseAndSeparators(field) == WithoutCaseAndSeparators(property.Name))
+                {
+                    renamed.Add(($"{entityType.DisplayName()}.{property.Name}", property.Name, field));
+                }
+            }
+        }
+
+        if (renamed.Count == 0)
+        {
+            return;
+        }
+
+        var rules = NamingRules.Where(r => renamed.All(p => r.Rename(p.Property) == p.Field)).ToList();
+        var nested = new List<string>();
+        foreach (var entityType in model.GetEntityTypes())
+        {
+            if (entityType.IsMappedToJson())
+            {
+                Collect(entityType, OwnedPath(entityType));
+            }
+            else
+            {
+                foreach (var complexProperty in entityType.GetDeclaredComplexProperties())
+                {
+                    if (complexProperty.ComplexType.IsMappedToJson())
+                    {
+                        Collect(complexProperty.ComplexType, $"{entityType.DisplayName()}.{complexProperty.Name}");
+                    }
+                }
+            }
+        }
+
+        if (nested.Count == 0)
+        {
+            return;
+        }
+
+        // The longest name shows the rule best ('Id' as 'id' fits nearly every rule).
+        var example = renamed.MaxBy(p => p.Property.Length);
+        logger.NestedFieldNamesNotRenamedWarning(
+            $"'{example.Path}' as '{example.Field}'",
+            string.Join(", ", nested.Take(10).Select(n => $"'{n}'")) + (nested.Count > 10 ? $" and {nested.Count - 10} more" : ""),
+            rules.Count > 0 ? $" (here {rules[0].Policy})" : "");
+
+        void Collect(ITypeBase type, string path)
+        {
+            foreach (var property in type.GetDeclaredProperties())
+            {
+                if (property.IsKey()
+                    || property.IsForeignKey()
+                    || property.FindAnnotation(RelationalAnnotationNames.JsonPropertyName) != null
+                    || property.FindAnnotation(RelationalAnnotationNames.ColumnName) != null
+                    || (rules.Count > 0 && rules.Any(r => r.Rename(property.Name) == property.Name)))
+                {
+                    continue;
+                }
+
+                nested.Add($"{path}.{property.Name}");
+            }
+
+            foreach (var complexProperty in type.GetDeclaredComplexProperties())
+            {
+                Collect(complexProperty.ComplexType, $"{path}.{complexProperty.Name}");
+            }
+        }
+    }
+
+    /// <summary>An owned type's path from its aggregate root, such as <c>Airport.Geo</c>.</summary>
+    private static string OwnedPath(IEntityType entityType)
+        => entityType.FindOwnership() is { PrincipalToDependent: { } navigation } ownership
+            ? $"{OwnedPath(ownership.PrincipalEntityType)}.{navigation.Name}"
+            : entityType.DisplayName();
+
+    private static string WithoutCaseAndSeparators(string name)
+        => name.Replace("_", "").Replace("-", "").ToLowerInvariant();
+
+    private static readonly string[] JsonConverterAttributes =
+        ["System.Text.Json.Serialization.JsonConverterAttribute", "Newtonsoft.Json.JsonConverterAttribute"];
+
+    /// <summary>
+    /// The provider writes and reads documents itself, from the model, so a JSON serializer's
+    /// <c>[JsonConverter]</c> on a property (of an entity, owned or complex type) has no effect.
+    /// Warn rather than ignore it silently: the application expects it to shape the stored value.
+    /// </summary>
+    private static void WarnOnJsonConverterAttributes(IModel model, IDiagnosticsLogger<DbLoggerCategory.Model.Validation> logger)
+    {
+        foreach (var entityType in model.GetEntityTypes())
+        {
+            Warn(entityType);
+        }
+
+        void Warn(ITypeBase type)
+        {
+            foreach (var property in type.GetDeclaredProperties())
+            {
+                if ((property.PropertyInfo ?? (MemberInfo?)property.FieldInfo) is not { } member)
+                {
+                    continue;
+                }
+
+                foreach (var attribute in member.GetCustomAttributes(inherit: true))
+                {
+                    var name = attribute.GetType().FullName;
+                    if (name != null && JsonConverterAttributes.Contains(name))
+                    {
+                        logger.JsonConverterAttributeIgnoredWarning($"{type.DisplayName()}.{property.Name}", "[" + name + "]");
+                    }
+                }
+            }
+
+            foreach (var complexProperty in type.GetDeclaredComplexProperties())
+            {
+                Warn(complexProperty.ComplexType);
+            }
+        }
     }
 
     /// <summary>

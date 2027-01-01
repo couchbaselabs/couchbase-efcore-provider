@@ -1,6 +1,7 @@
 using System.Collections;
 using Couchbase.EntityFrameworkCore.Diagnostics.Internal;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Couchbase.EntityFrameworkCore.Extensions;
 using Couchbase.EntityFrameworkCore.Infrastructure;
 using Couchbase.EntityFrameworkCore.Internal;
@@ -12,6 +13,7 @@ using Microsoft.EntityFrameworkCore.ChangeTracking.Internal;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Metadata.Internal;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.EntityFrameworkCore.Update;
 using Database = Microsoft.EntityFrameworkCore.Storage.Database;
@@ -22,7 +24,6 @@ public class CouchbaseDatabaseWrapper : Database
 {
     private readonly ICouchbaseClientWrapper _couchbaseClient;
     private readonly IRelationalConnection _relationalConnection;
-    private readonly JsonNamingPolicy? _fieldNamingPolicy;
     private readonly CouchbaseDocumentKeyFormat _documentKeyFormat;
     private readonly char _documentKeyDelimiter;
     private readonly CouchbaseMutationStateTracker _mutationStateTracker;
@@ -39,7 +40,6 @@ public class CouchbaseDatabaseWrapper : Database
     {
         _couchbaseClient = couchbaseClient ?? throw new ArgumentNullException(nameof(couchbaseClient));
         _relationalConnection = relationalConnection ?? throw new ArgumentNullException(nameof(relationalConnection));
-        _fieldNamingPolicy = couchbaseDbContextOptionsBuilder.FieldNamingPolicy;
         _documentKeyFormat = couchbaseDbContextOptionsBuilder.DocumentKeyFormat;
         _documentKeyDelimiter = couchbaseDbContextOptionsBuilder.DocumentKeyDelimiter;
         _bucket = couchbaseDbContextOptionsBuilder.Bucket;
@@ -86,7 +86,6 @@ public class CouchbaseDatabaseWrapper : Database
     {
         // Before any document is built: a dependent's foreign key gets its principal's value.
         await GenerateSequenceValuesAsync(entries, cancellationToken).ConfigureAwait(false);
-        AssignOwnedCollectionKeys(entries);
 
         var transaction = GetCurrentTransaction();
 
@@ -118,25 +117,9 @@ public class CouchbaseDatabaseWrapper : Database
 
             if (entityType.IsOwned())
             {
-                // OwnsMany items are materialised via raw reflection in
-                // CouchbaseOwnedCollectionMaterializer, bypassing EF Core's normal attach/fixup
-                // path entirely — so they always come back tracked as Added regardless of
-                // whether the user actually changed anything. EntityState is therefore not a
-                // trustworthy "did this genuinely change" signal for a collection-owned (OwnsMany)
-                // entry; skip it here and rely exclusively on the snapshot-based comparison in
-                // CouchbaseSaveChangesInterceptor.MarkOwnersWithReplacedCollections (which already
-                // marks the owner Modified for a real reference-replaced/added/removed/mutated
-                // change) to avoid rewriting the owner on every untouched read+save.
-                //
-                // A reference-owned (OwnsOne) entry has no such artifact: it's a normal
-                // table-split, fixup-tracked entity, so its EntityState IS a genuine signal —
-                // keep deferring on it as before.
-                var ownership = entityType.FindOwnership();
-                if (ownership != null && !ownership.IsUnique)
-                    continue;
-
-                // Collect owned entries with actual changes; their owners will be written
-                // in the second pass below if not already written by the main loop.
+                // Owned data is part of its aggregate root's document. An added, modified or deleted
+                // owned entity rewrites its root: the main pass writes a root that changed itself, and
+                // the second pass a root that did not.
                 if (updateEntry.EntityState is not (EntityState.Unchanged or EntityState.Detached))
                     deferredOwnedEntries.Add(updateEntry);
                 continue;
@@ -164,13 +147,13 @@ public class CouchbaseDatabaseWrapper : Database
 
                 case EntityState.Modified:
                     pendingWrites.Add(new PendingWrite(CouchbaseWriteKind.Upsert, primaryKey, keyspace,
-                        HydrateObjectFromEntity(updateEntry, _fieldNamingPolicy),
+                        HydrateObjectFromEntity(updateEntry),
                         updateEntry, casProperty, GetCasCheckValue(casProperty, updateEntry)));
                     break;
 
                 case EntityState.Added:
                     pendingWrites.Add(new PendingWrite(CouchbaseWriteKind.Insert, primaryKey, keyspace,
-                        HydrateObjectFromEntity(updateEntry, _fieldNamingPolicy),
+                        HydrateObjectFromEntity(updateEntry),
                         updateEntry, casProperty, null));
                     break;
 
@@ -199,7 +182,7 @@ public class CouchbaseDatabaseWrapper : Database
                     $"Owner entity type '{ownerEntityType.ClrType.Name}' has no mapped table name. " +
                     "Ensure the entity is mapped to a Couchbase collection via ToCouchbaseCollection().");
 
-            var ownerDocument = HydrateObjectFromEntity(ownerEntry, _fieldNamingPolicy);
+            var ownerDocument = HydrateObjectFromEntity(ownerEntry);
             var ownerCasProperty = GetCasProperty(ownerEntityType);
             pendingWrites.Add(new PendingWrite(CouchbaseWriteKind.Upsert, ownerPrimaryKey, ownerKeyspace, ownerDocument,
                 ownerEntry, ownerCasProperty, GetCasCheckValue(ownerCasProperty, ownerEntry)));
@@ -286,109 +269,6 @@ public class CouchbaseDatabaseWrapper : Database
             }
         }
     }
-
-    /// <summary>
-    /// Gives each added owned collection item with a temporary generated key (an <c>OwnsMany</c> item
-    /// type with no key of its own) a number unique within its collection: the highest value already
-    /// in the collection plus one. A key value the application set itself is kept.
-    /// </summary>
-    internal static void AssignOwnedCollectionKeys(IList<IUpdateEntry> entries)
-    {
-        HashSet<(InternalEntityEntry Owner, INavigation Navigation)>? assigned = null;
-
-        // The order does not matter for nested collections: an item is found from its owner's key
-        // as it is now, and when the owner's generated value is set, EF Core updates its items'
-        // foreign keys.
-        foreach (var entry in entries.Where(e => e.EntityState == EntityState.Added
-                     && e.EntityType.FindOwnership() is { IsUnique: false }))
-        {
-            var ownership = entry.EntityType.FindOwnership()!;
-            if (GeneratedKeyProperty(entry.EntityType, ownership) is not ({ } keyProperty, var containsOwnerKey)
-                || !entry.HasTemporaryValue(keyProperty))
-            {
-                continue;
-            }
-
-            if (!containsOwnerKey)
-            {
-                // The values are unique only within one owner, so without the owner's key they would
-                // collide. Throw before anything is written.
-                throw new InvalidOperationException(
-                    $"The key of the owned type '{entry.EntityType.DisplayName()}' is the generated " +
-                    $"property '{keyProperty.Name}' without the owner's key, and the Couchbase provider " +
-                    "generates these values only within one owner. Set the key values yourself, or " +
-                    "include the owner's key in the key (the default for OwnsMany).");
-            }
-
-            if (ownership.PrincipalToDependent is not { } navigation
-                || entry is not InternalEntityEntry itemEntry
-                || itemEntry.StateManager.FindPrincipal(itemEntry, ownership) is not { } ownerEntry)
-            {
-                continue;
-            }
-
-            assigned ??= [];
-            if (!assigned.Add((ownerEntry, navigation))
-                || ownerEntry.GetCurrentValue(navigation) is not IEnumerable items)
-            {
-                continue;
-            }
-
-            var itemEntries = new List<InternalEntityEntry>();
-            foreach (var item in items)
-            {
-                if (item != null && itemEntry.StateManager.TryGetEntry(item, entry.EntityType) is { } e)
-                {
-                    itemEntries.Add(e);
-                }
-            }
-
-            var next = itemEntries
-                .Where(e => !e.HasTemporaryValue(keyProperty))
-                .Select(e => Convert.ToInt64(e.GetCurrentValue(keyProperty)))
-                .DefaultIfEmpty(0)
-                .Max() + 1;
-
-            var clrType = Nullable.GetUnderlyingType(keyProperty.ClrType) ?? keyProperty.ClrType;
-            // Only added items: an attached item is Unchanged with a temporary key, and a new value
-            // would make it Modified with a key EF Core does not allow to change.
-            foreach (var e in itemEntries.Where(e => e.EntityState == EntityState.Added && e.HasTemporaryValue(keyProperty)))
-            {
-                var value = Convert.ChangeType(next++, clrType);
-                if (keyProperty.IsShadowProperty())
-                {
-                    // Not in the document; a failed save discards it and a retry assigns it again.
-                    e.SetStoreGeneratedValue(keyProperty, value);
-                }
-                else
-                {
-                    // The document is built from the CLR object, so set the value on the object now
-                    // (this also clears the temporary flag). It stays after a failed save, so a retry
-                    // keeps it.
-                    e.SetProperty(keyProperty, value, isMaterialization: false, setModified: false);
-                }
-            }
-        }
-    }
-
-    // The key property of an owned collection item that EF Core generates: the one key property that
-    // is not part of the foreign key to the owner, if it is a generated integer. A value that does not
-    // fit the type throws in Convert.ChangeType, before the write. ContainsOwnerKey is whether the
-    // key also contains the whole foreign key, which it must, because the values are unique only
-    // within one owner.
-    private static (IProperty Property, bool ContainsOwnerKey)? GeneratedKeyProperty(IEntityType itemType, IForeignKey ownership)
-        => itemType.FindPrimaryKey() is { } key
-           && key.Properties.Where(p => !ownership.Properties.Contains(p)).ToList() is [var property]
-           && property.ValueGenerated != ValueGenerated.Never
-           && IntegerKeyTypes.Contains(Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType)
-            ? (property, ownership.Properties.All(key.Properties.Contains))
-            : null;
-
-    private static readonly HashSet<Type> IntegerKeyTypes =
-    [
-        typeof(int), typeof(long), typeof(short), typeof(byte),
-        typeof(uint), typeof(ulong), typeof(ushort), typeof(sbyte),
-    ];
 
     private static bool IsClrDefault(object? value, Type clrType)
         => value is null || (clrType.IsValueType && value.Equals(Activator.CreateInstance(clrType)));
@@ -535,29 +415,6 @@ public class CouchbaseDatabaseWrapper : Database
         }
     }
 
-    // Internal seam so the null-nav behaviour can be verified without a live DbContext.
-    internal static void FillOwnsOneIntoDoc(Dictionary<string, object?> doc, INavigation nav, object? navValue)
-    {
-        foreach (var p in nav.TargetEntityType.GetProperties().Where(p => !p.IsShadowProperty() && !IsMetaBacked(p)))
-        {
-            // When the entire navigation is null every flattened column must be written as
-            // null unconditionally — do NOT call ApplyConverter here.  A converter with
-            // ConvertsNulls=true would map null to a non-null sentinel value; EF would then
-            // see that non-null value on the read path and incorrectly treat the navigation
-            // as present, causing materialisation to fail or return a phantom owned object.
-            if (navValue == null)
-            {
-                doc[p.GetColumnName()] = null;
-                continue;
-            }
-
-            // Read via PropertyInfo when available; fall back to FieldInfo for field-access properties.
-            var rawValue = p.PropertyInfo != null ? p.PropertyInfo.GetValue(navValue)
-                : p.FieldInfo?.GetValue(navValue);
-            doc[p.GetColumnName()] = ApplyConverter(p, rawValue);
-        }
-    }
-
     private CouchbaseDbTransaction? GetCurrentTransaction()
     {
         if (_relationalConnection is CouchbaseRelationalConnection couchbaseRelationalConnection)
@@ -571,121 +428,195 @@ public class CouchbaseDatabaseWrapper : Database
     // document-body field at all -- it must never be written, regardless of whether it happens to
     // be a shadow property or a real CLR property (the documented usage is a real property, e.g.
     // `public ulong Cas { get; set; }`, so IsShadowProperty() alone would not catch it).
+    /// <summary>
+    /// Writes each complex property of the entity as a nested object under its container field (a
+    /// complex collection as an array), the field the query path reads (<c>`d`.`Address`</c>) and
+    /// filters on (<c>`d`.`Address`.`City`</c>).
+    /// </summary>
+    internal static void AddComplexProperties(
+        Dictionary<string, object?> doc, IEntityType entityType, IUpdateEntry updateEntry)
+    {
+        foreach (var complexProperty in entityType.GetComplexProperties())
+        {
+            var container = CouchbaseJsonFieldNames.GetFieldName(complexProperty.ComplexType);
+            doc[container] = SerializeComplexValue(complexProperty, updateEntry.GetCurrentValue(complexProperty));
+        }
+    }
+
+    private static JsonNode? SerializeComplexValue(IComplexProperty complexProperty, object? value)
+    {
+        if (value == null)
+        {
+            return null;
+        }
+
+        if (complexProperty.IsCollection)
+        {
+            var items = new JsonArray();
+            foreach (var item in (IEnumerable)value)
+            {
+                items.Add(item == null ? null : SerializeComplexObject(complexProperty.ComplexType, item));
+            }
+
+            return items;
+        }
+
+        return SerializeComplexObject(complexProperty.ComplexType, value);
+    }
+
+    /// <summary>
+    /// One complex object as JSON. Each value is written by the property's EF Core JSON
+    /// reader/writer, the same one the query path reads it back with, so value converters and
+    /// formats round-trip; the field names are the model's JSON property names.
+    /// </summary>
+    private static JsonObject SerializeComplexObject(IComplexType complexType, object instance)
+    {
+        var obj = new JsonObject();
+        foreach (var property in complexType.GetProperties())
+        {
+            if (property.IsShadowProperty())
+            {
+                continue;
+            }
+
+            var value = property.GetGetter().GetClrValue(instance);
+            obj[property.GetJsonPropertyName() ?? property.Name] = SerializeScalar(property, value);
+        }
+
+        foreach (var nested in complexType.GetComplexProperties())
+        {
+            var value = nested.GetGetter().GetClrValue(instance);
+            obj[nested.GetJsonPropertyName() ?? nested.Name] = SerializeComplexValue(nested, value);
+        }
+
+        return obj;
+    }
+
+    private static JsonNode? SerializeScalar(IProperty property, object? value)
+    {
+        if (value == null)
+        {
+            return null;
+        }
+
+        var readerWriter = property.GetJsonValueReaderWriter() ?? property.GetTypeMapping().JsonValueReaderWriter;
+        if (readerWriter != null)
+        {
+            return JsonNode.Parse(readerWriter.ToJsonString(value));
+        }
+
+        return JsonSerializer.SerializeToNode(ApplyConverter(property, value));
+    }
+
     private static bool IsMetaBacked(IProperty property)
         => property.FindAnnotation(CouchbaseMetaAnnotationNames.MetaField) != null;
 
-    internal static object HydrateObjectFromEntity(IUpdateEntry updateEntry, JsonNamingPolicy? fieldNamingPolicy = null)
+    /// <summary>
+    /// The document of an entity that is not owned: its properties by column name (shadow properties
+    /// included: the TPH discriminator, scalar shadow properties and shadow foreign keys are all real
+    /// data that the query path reads back), then its complex properties and owned navigations as
+    /// nested JSON. Only META()-backed properties have no field in the document body.
+    /// </summary>
+    internal static object HydrateObjectFromEntity(IUpdateEntry updateEntry)
     {
         var entityType = updateEntry.EntityType;
-
-        // Every property of the entity is written, shadow properties included: the TPH discriminator,
-        // scalar shadow properties and shadow foreign keys are all real data that the query path reads
-        // back. Only META()-backed properties have no field in the document body.
-
-        var ownedNavs = entityType.GetNavigations()
-            .Where(n => n.IsOwnedChild() && n.PropertyInfo != null)
-            .ToList();
-
-        // No owned navigations: build a dictionary keyed by GetColumnName() so that
-        // (a) value converters (HasConversion) can be applied before storage and
-        // (b) the stored keys match what the N1QL SELECT projection aliases expect.
-        //
-        // Exception: shared entity types (HasSharedClrType == true, e.g. the hidden join
-        // entity for skip navigations / HasMany().WithMany()) use Dictionary<string,object>
-        // as their CLR type.  All their FK properties are shadow properties — the standard
-        // IsShadowProperty filter would produce an empty document.  For shared types we
-        // therefore write every property value (including shadow) by column name.
-        if (ownedNavs.Count == 0)
-        {
-            if (entityType.HasSharedClrType)
-            {
-                // Shared entity type (skip-navigation join table): all FK columns are shadow
-                // properties — write every property value by column name.
-                var joinDoc = new Dictionary<string, object?>();
-                foreach (var property in entityType.GetProperties())
-                {
-                    if (IsMetaBacked(property)) continue;
-                    // Use GetColumnName() verbatim — do NOT apply fieldNamingPolicy here.
-                    // The SQL generation path projects these columns by their exact column
-                    // name (e.g. "PostsPostId", "TagsTagId"), so the written document keys
-                    // must match. Applying a naming policy would silently diverge from the
-                    // SQL projection and make join documents unreadable on the query path.
-                    var rawJoinValue = updateEntry.GetCurrentValue(property);
-                    joinDoc[property.GetColumnName()] = ApplyConverter(property, rawJoinValue);
-                }
-                return joinDoc;
-            }
-
-            // Regular entity type: build a dictionary with converter-applied values so that
-            // types with HasConversion (e.g. enum → string) store the provider representation.
-            var regularDoc = new Dictionary<string, object?>();
-            foreach (var property in entityType.GetProperties())
-            {
-                if (IsMetaBacked(property)) continue;
-                var rawValue = updateEntry.GetCurrentValue(property);
-                regularDoc[property.GetColumnName()] = ApplyConverter(property, rawValue);
-            }
-            return regularDoc;
-        }
-
-        // With owned navigations, build a flat dictionary so that:
-        //   OwnsOne  → each owned scalar is stored as a top-level field whose key matches
-        //              EF Core's projected column name (e.g. "address_street"), allowing the
-        //              EF Core shaper to read it directly from the N1QL result row.
-        //   OwnsMany → the collection is stored under its camelCase navigation name
-        //              (e.g. "contactMethods") so AddOwnedNavigationColumnsToProjection
-        //              (CouchbaseShapedQueryCompilingExpressionVisitor) can inject a
-        //              ColumnExpression into the IR projection, and PopulateCollectionNavigations
-        //              can look up the same key in the N1QL result row.
-        // Dictionary keys are serialized verbatim by System.Text.Json — no camelCase
-        // transformation — so GetColumnName() keys match what N1QL SELECT returns.
-        //
-        // Note: a custom JsonConverter<TOwnedItem> registered in the SDK's serializer options
-        // will not fire for owned-item dictionaries, because the item-type boundary is erased.
-        // The SDK sees Dictionary<string,object?> rather than TOwnedItem and dispatches on
-        // the runtime type of each property value instead.
         var doc = new Dictionary<string, object?>();
         foreach (var property in entityType.GetProperties())
         {
             if (IsMetaBacked(property)) continue;
-            var rawDocValue = updateEntry.GetCurrentValue(property);
-            doc[property.GetColumnName()] = ApplyConverter(property, rawDocValue);
+            doc[property.GetColumnName()] = ApplyConverter(property, updateEntry.GetCurrentValue(property));
         }
 
-        var entity = updateEntry.ToEntityEntry().Entity;
-        foreach (var nav in ownedNavs)
-        {
-            // Read via PropertyInfo when available; fall back to FieldInfo for field-access
-            // properties (backing-field or [BackingField]-annotated) where PropertyInfo is null.
-            var navValue = nav.PropertyInfo != null
-                ? nav.PropertyInfo.GetValue(entity)
-                : nav.FieldInfo?.GetValue(entity);
-            if (nav.IsCollection)
-            {
-                var fieldName = fieldNamingPolicy?.ConvertName(nav.Name) ?? nav.Name;
-                if (navValue is IEnumerable items)
-                {
-                    // Use SerializeOwnedItem so that nested OwnsOne / OwnsMany navigations
-                    // within each item (e.g. ContactMethod.Label, ContactMethod.Tags) are
-                    // recursively included.  The flat scalar-only loop it replaces silently
-                    // dropped all nested navigations.
-                    var list = new List<Dictionary<string, object?>>();
-                    foreach (var item in items)
-                        list.Add(SerializeOwnedItem(item, nav.TargetEntityType, fieldNamingPolicy));
-                    doc[fieldName] = list;
-                }
-                else
-                {
-                    doc[fieldName] = null;
-                }
-            }
-            else
-            {
-                FillOwnsOneIntoDoc(doc, nav, navValue);
-            }
-        }
-
+        AddComplexProperties(doc, entityType, updateEntry);
+        AddOwnedNavigations(doc, entityType, updateEntry);
         return doc;
+    }
+
+    /// <summary>
+    /// Writes each owned navigation of a root entity as nested JSON, from the change tracker's
+    /// entries, the way EF Core's update pipeline writes a JSON column: no CLR getter runs (so no lazy
+    /// loader starts in the middle of a save), and an owned collection item gets its ordinal key from
+    /// its position.
+    /// </summary>
+    internal static void AddOwnedNavigations(Dictionary<string, object?> doc, IEntityType entityType, IUpdateEntry updateEntry)
+    {
+        foreach (var navigation in entityType.GetNavigations())
+        {
+            if (!navigation.ForeignKey.IsOwnership || navigation.IsOnDependent)
+            {
+                continue;
+            }
+
+            var entry = (InternalEntityEntry)updateEntry;
+            doc[CouchbaseJsonFieldNames.GetFieldName(navigation.TargetEntityType)]
+                = SerializeOwnedValue(entry, navigation, entry.GetCurrentValue(navigation));
+        }
+    }
+
+    private static JsonNode? SerializeOwnedValue(InternalEntityEntry parentEntry, INavigation navigation, object? value)
+    {
+        if (value == null)
+        {
+            return null;
+        }
+
+        if (!navigation.IsCollection)
+        {
+            return SerializeOwnedObject(parentEntry, navigation.TargetEntityType, value, ordinal: null);
+        }
+
+        var array = new JsonArray();
+        var ordinal = 0;
+        foreach (var item in (IEnumerable)value)
+        {
+            array.Add(SerializeOwnedObject(parentEntry, navigation.TargetEntityType, item, ordinal++));
+        }
+
+        return array;
+    }
+
+    private static JsonObject SerializeOwnedObject(InternalEntityEntry parentEntry, IEntityType entityType, object value, int? ordinal)
+    {
+        var entry = parentEntry.StateManager.TryGetEntry(value, entityType)
+            ?? throw new InvalidOperationException(
+                $"The owned '{entityType.DisplayName()}' of a '{parentEntry.EntityType.DisplayName()}' being saved is not tracked.");
+
+        var obj = new JsonObject();
+        foreach (var property in entityType.GetProperties())
+        {
+            if (property.IsKey())
+            {
+                // Keys of owned data are not stored: the owner's key is the document's, and a
+                // collection item's ordinal key is its position, which it gets here.
+                if (ordinal != null && property.IsOrdinalKeyProperty())
+                {
+                    entry.SetStoreGeneratedValue(property, ordinal.Value + 1, setModified: false);
+                }
+
+                continue;
+            }
+
+            obj[property.GetJsonPropertyName() ?? property.Name] = SerializeScalar(property, entry.GetCurrentValue(property));
+        }
+
+        foreach (var complexProperty in entityType.GetComplexProperties())
+        {
+            obj[complexProperty.GetJsonPropertyName() ?? complexProperty.Name]
+                = SerializeComplexValue(complexProperty, entry.GetCurrentValue(complexProperty));
+        }
+
+        foreach (var navigation in entityType.GetNavigations())
+        {
+            if (navigation.IsOnDependent)
+            {
+                continue;
+            }
+
+            obj[navigation.TargetEntityType.GetJsonPropertyName() ?? navigation.Name]
+                = SerializeOwnedValue(entry, navigation, entry.GetCurrentValue(navigation));
+        }
+
+        return obj;
     }
 
     /// <summary>
@@ -718,68 +649,6 @@ public class CouchbaseDatabaseWrapper : Database
             : rawValue;
     }
 
-    /// <summary>
-    /// Recursively serializes a single owned-item CLR instance to a dictionary,
-    /// including any nested OwnsOne / OwnsMany navigations at arbitrary depth.
-    /// Internal so the field-access fallback can be verified without a live DbContext.
-    /// </summary>
-    internal static Dictionary<string, object?> SerializeOwnedItem(
-        object item,
-        IEntityType entityType,
-        JsonNamingPolicy? fieldNamingPolicy)
-    {
-        var doc = new Dictionary<string, object?>();
-
-        foreach (var p in entityType.GetProperties())
-        {
-            if (p.IsShadowProperty()) continue;
-            if (IsMetaBacked(p)) continue;
-            // Read via PropertyInfo → FieldInfo fallback (field-access support).
-            var rawValue = p.PropertyInfo != null
-                ? p.PropertyInfo.GetValue(item)
-                : p.FieldInfo?.GetValue(item);
-            doc[fieldNamingPolicy?.ConvertName(p.Name) ?? p.Name] = ApplyConverter(p, rawValue);
-        }
-
-        foreach (var nav in entityType.GetNavigations())
-        {
-            // Follow only navigations to an owned child, never back to the owner. Read via
-            // PropertyInfo, or via FieldInfo for field-access navigations.
-            if (!nav.IsOwnedChild() || (nav.PropertyInfo == null && nav.FieldInfo == null)) continue;
-            var navValue = nav.PropertyInfo != null
-                ? nav.PropertyInfo.GetValue(item)
-                : nav.FieldInfo?.GetValue(item);
-            var fieldName = fieldNamingPolicy?.ConvertName(nav.Name) ?? nav.Name;
-
-            if (nav.IsCollection)
-            {
-                if (navValue is IEnumerable nested)
-                {
-                    var list = new List<Dictionary<string, object?>>();
-                    foreach (var nestedItem in nested)
-                        list.Add(SerializeOwnedItem(nestedItem, nav.TargetEntityType, fieldNamingPolicy));
-                    doc[fieldName] = list;
-                }
-                else
-                {
-                    doc[fieldName] = null;
-                }
-            }
-            else
-            {
-                if (navValue == null)
-                {
-                    doc[fieldName] = null;
-                }
-                else
-                {
-                    doc[fieldName] = SerializeOwnedItem(navValue, nav.TargetEntityType, fieldNamingPolicy);
-                }
-            }
-        }
-
-        return doc;
-    }
 }
 
 

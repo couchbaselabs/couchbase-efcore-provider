@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Couchbase.EntityFrameworkCode.IntegrationTests.Fixtures;
 using Couchbase.EntityFrameworkCore.Extensions;
 using Couchbase.KeyValue;
@@ -28,8 +29,9 @@ public class CrossBucketTransactionTests(BloggingFixture fixture)
                 o.Bucket = "default";
                 o.Scope = "isolation";
                 o.ScanConsistency = global::Couchbase.Query.QueryScanConsistency.RequestPlus;
+                o.FieldNamingPolicy = JsonNamingPolicy.CamelCase;
             },
-            o => o.UseCamelCaseNamingConvention()
+            o => o
                 // Each test builds its own ServiceCollection/ServiceProvider, and the full suite
                 // legitimately accumulates many distinct DbContextOptions configurations across
                 // ~250 tests (multi-bucket/DI-isolation tests need their own internal service

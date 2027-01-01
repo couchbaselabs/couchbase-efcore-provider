@@ -189,11 +189,6 @@ public class CouchbaseOptionsExtension: RelationalOptionsExtension
                 Extension._couchbaseDbContextOptionsBuilder.DateTimeFormat,
                 Extension._couchbaseDbContextOptionsBuilder.DocumentKeyFormat,
                 Extension._couchbaseDbContextOptionsBuilder.DocumentKeyDelimiter),
-            // JsonSerializerOptions has no value equality, so this is intentionally reference
-            // equality — two contexts built with separate (even if equivalently-configured)
-            // instances won't share a provider, which is safe (just slightly less sharing) rather
-            // than silently wrong.
-            RuntimeHelpers.GetHashCode(Extension._couchbaseDbContextOptionsBuilder.SerializerOptions),
             RuntimeHelpers.GetHashCode(ApplicationContainerIdentity));
 
         // Must be consistent with GetServiceProviderHashCode: two contexts can share an internal
@@ -215,7 +210,6 @@ public class CouchbaseOptionsExtension: RelationalOptionsExtension
                 && Extension._couchbaseDbContextOptionsBuilder.DateTimeFormat == otherInfo.Extension._couchbaseDbContextOptionsBuilder.DateTimeFormat
                 && Extension._couchbaseDbContextOptionsBuilder.DocumentKeyFormat == otherInfo.Extension._couchbaseDbContextOptionsBuilder.DocumentKeyFormat
                 && Extension._couchbaseDbContextOptionsBuilder.DocumentKeyDelimiter == otherInfo.Extension._couchbaseDbContextOptionsBuilder.DocumentKeyDelimiter
-                && ReferenceEquals(Extension._couchbaseDbContextOptionsBuilder.SerializerOptions, otherInfo.Extension._couchbaseDbContextOptionsBuilder.SerializerOptions)
                 && ReferenceEquals(ApplicationContainerIdentity, otherInfo.ApplicationContainerIdentity);
 
         public override void PopulateDebugInfo(IDictionary<string, string> debugInfo)

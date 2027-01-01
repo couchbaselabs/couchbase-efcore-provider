@@ -29,8 +29,6 @@ public static class CouchbaseQueryEnumerable
         RelationalCommandResolver relationalCommandResolver,
         IReadOnlyList<ReaderColumn?>? readerColumns,
         string[]? projectionAliases,
-        string[]? ownedNavigationKeys,
-        string[]? ownedNavigationAliases,
         Func<QueryContext, DbDataReader, ResultContext, SingleQueryResultCoordinator, T> shaper,
         Type contextType,
         bool standAloneStateManager,
@@ -46,8 +44,6 @@ public static class CouchbaseQueryEnumerable
             relationalCommandResolver,
             readerColumns,
             projectionAliases,
-            ownedNavigationKeys,
-            ownedNavigationAliases,
             shaper,
             contextType,
             standAloneStateManager,
@@ -80,18 +76,6 @@ public class CouchbaseQueryEnumerable<T> : IEnumerable<T>, IAsyncEnumerable<T>, 
     private readonly ICouchbaseDbContextOptionsBuilder _couchbaseDbContextOptionsBuilder;
     private readonly IBucketProvider _bucketProvider;
     private readonly DbContext _dbContext;
-    private readonly IReadOnlyList<INavigation> _ownedCollectionNavigations;
-    private readonly bool _ownedCollectionsSpanInheritance;
-    private readonly IReadOnlyList<INavigation> _ownedReferenceNavigations;
-    private readonly bool _ownedReferencesSpanInheritance;
-    // Maps CouchbaseProjectionAliases.NavigationKey(nav) → the navigation's actual (possibly
-    // uniquified) N1QL result-row key, resolved at compile time in
-    // CouchbaseShapedQueryCompilingExpressionVisitor once ComputeUnique has run. Only root-level
-    // owned navigations need this — a field name computed fresh from the naming policy can be
-    // stale if it collided with another projected column and was suffixed (e.g. "address0").
-    private readonly Dictionary<string, string> _ownedNavigationAliases;
-    private readonly CouchbaseOwnedCollectionMaterializer _materializer = new();
-    private readonly CouchbaseCollectionSnapshot _snapshot = new();
     // The generated query-parameter name holding a .ConsistentWith(...) MutationState, if this
     // compiled query used it -- see CouchbaseQueryHintAnnotationNames.ConsistentWith's doc comment.
     // Null for every query that doesn't call .ConsistentWith().
@@ -105,8 +89,6 @@ public class CouchbaseQueryEnumerable<T> : IEnumerable<T>, IAsyncEnumerable<T>, 
         RelationalCommandResolver relationalCommandResolver,
         IReadOnlyList<ReaderColumn?>? readerColumns,
         string[]? projectionAliases,
-        string[]? ownedNavigationKeys,
-        string[]? ownedNavigationAliases,
         Func<QueryContext, DbDataReader, ResultContext, SingleQueryResultCoordinator, T> shaper,
         Type contextType,
         bool standAloneStateManager,
@@ -124,12 +106,6 @@ public class CouchbaseQueryEnumerable<T> : IEnumerable<T>, IAsyncEnumerable<T>, 
         _relationalCommandResolver = relationalCommandResolver;
         _readerColumns = readerColumns;
         _projectionAliases = projectionAliases;
-        _ownedNavigationAliases = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (ownedNavigationKeys != null && ownedNavigationAliases != null)
-        {
-            for (var i = 0; i < ownedNavigationKeys.Length; i++)
-                _ownedNavigationAliases[ownedNavigationKeys[i]] = ownedNavigationAliases[i];
-        }
         _shaper = shaper;
         _contextType = contextType;
         _queryLogger = relationalQueryContext.QueryLogger;
@@ -140,100 +116,6 @@ public class CouchbaseQueryEnumerable<T> : IEnumerable<T>, IAsyncEnumerable<T>, 
         _couchbaseDbContextOptionsBuilder = couchbaseDbContextOptionsBuilder;
         _bucketProvider = bucketProvider;
         _dbContext = relationalQueryContext.Context;
-        // FindEntityType returns null when T is not a mapped entity (scalar projections such as
-        // Select(c => c.Name) where T = string, or anonymous projections such as Select(c => new { c.Name })).
-        // In both cases _ownedCollectionNavigations is empty and OwnsMany population is skipped.
-        var ownerEntityType = relationalQueryContext.Context.Model.FindEntityType(typeof(T));
-        // Include OwnsMany navigations declared on derived types (TPH): a base-type query
-        // (T = Person) must still populate owned collections on the Student rows it returns.
-        // GetNavigations() on the queried type covers inherited + own; GetDeclaredNavigations()
-        // on each strict descendant adds the navigations introduced lower in the hierarchy.
-        _ownedCollectionNavigations = ownerEntityType == null ? [] :
-            ownerEntityType.GetNavigations()
-                .Concat(ownerEntityType.GetDerivedTypes().SelectMany(t => t.GetDeclaredNavigations()))
-                .Where(n => n.IsCollection && n.IsOwnedChild())
-                .ToArray();
-        // Per-row filtering is only needed when an owned collection is declared on a STRICT
-        // DESCENDANT of the queried type — those navigations apply to a subset of the rows.
-        // Navigations declared on the queried type or an ancestor (inherited via GetNavigations)
-        // apply to every row, so a derived-type query (T = Student) stays a zero-cost
-        // pass-through. Test with IsAssignableFrom against the queried type's CLR type.
-        _ownedCollectionsSpanInheritance = ownerEntityType != null &&
-            _ownedCollectionNavigations.Any(
-                n => !n.DeclaringEntityType.ClrType.IsAssignableFrom(ownerEntityType.ClrType));
-
-        // Root-level OwnsOne navigations — additive fallback for genuinely nested JSON objects
-        // (see CouchbaseOwnedCollectionMaterializer.PopulateReference). Same TPH-inheritance
-        // handling as _ownedCollectionNavigations above.
-        _ownedReferenceNavigations = ownerEntityType == null ? [] :
-            ownerEntityType.GetNavigations()
-                .Concat(ownerEntityType.GetDerivedTypes().SelectMany(t => t.GetDeclaredNavigations()))
-                .Where(n => !n.IsCollection && n.IsOwnedChild())
-                .ToArray();
-        _ownedReferencesSpanInheritance = ownerEntityType != null &&
-            _ownedReferenceNavigations.Any(
-                n => !n.DeclaringEntityType.ClrType.IsAssignableFrom(ownerEntityType.ClrType));
-    }
-
-    /// <summary>
-    /// Returns the subset of <paramref name="navigations"/> whose declaring entity type is
-    /// assignable from <paramref name="entity"/>'s runtime type. For non-inheritance queries
-    /// (<paramref name="spansInheritance"/> is <see langword="false"/>) this returns the full
-    /// list unchanged. Shared by <see cref="_ownedCollectionNavigations"/> and
-    /// <see cref="_ownedReferenceNavigations"/> filtering.
-    /// </summary>
-    private static IReadOnlyList<INavigation> ApplicableOwnedNavigations(
-        IReadOnlyList<INavigation> navigations, bool spansInheritance, object? entity)
-    {
-        if (!spansInheritance || entity is null)
-            return navigations;
-
-        var applicable = new List<INavigation>(navigations.Count);
-        foreach (var nav in navigations)
-        {
-            if (nav.DeclaringEntityType.ClrType.IsInstanceOfType(entity))
-                applicable.Add(nav);
-        }
-        return applicable;
-    }
-
-    /// <summary>
-    /// If <see cref="_isTracking"/> and any property was overridden by
-    /// <see cref="CouchbaseOwnedCollectionMaterializer.PopulateReference{T}"/>, realigns EF Core's
-    /// own change-tracking snapshot for each so a later <c>DetectChanges</c> doesn't see the
-    /// override as a user-driven mutation and spuriously mark the owner <c>Modified</c>.
-    /// <para>
-    /// <see cref="Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry"/> access (via
-    /// <see cref="DbContext.Entry"/> or <see cref="Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry.State"/>)
-    /// triggers an implicit <c>DetectChanges()</c> unless <c>AutoDetectChangesEnabled</c> is
-    /// disabled first — otherwise that implicit detection would bake in <c>IsModified=true</c>
-    /// against the stale original value before this method gets a chance to fix it. This mirrors
-    /// the pattern already used by
-    /// <see cref="Couchbase.EntityFrameworkCore.Storage.Internal.CouchbaseSaveChangesInterceptor.MarkOwnersWithReplacedCollections"/>.
-    /// </para>
-    /// </summary>
-    private void RealignTrackedOriginalValues(
-        IReadOnlyList<CouchbaseOwnedCollectionMaterializer.TouchedProperty> touched)
-    {
-        if (!_isTracking || touched.Count == 0) return;
-
-        var changeTracker = _dbContext.ChangeTracker;
-        var autoDetect = changeTracker.AutoDetectChangesEnabled;
-        changeTracker.AutoDetectChangesEnabled = false;
-        try
-        {
-            foreach (var t in touched)
-            {
-                var currentValue = t.Property.PropertyInfo != null
-                    ? t.Property.PropertyInfo.GetValue(t.Instance)
-                    : t.Property.FieldInfo?.GetValue(t.Instance);
-                _dbContext.Entry(t.Instance).Property(t.Property.Name).OriginalValue = currentValue;
-            }
-        }
-        finally
-        {
-            changeTracker.AutoDetectChangesEnabled = autoDetect;
-        }
     }
 
     /// <summary>Returns an enumerator that iterates through the collection.</summary>
@@ -282,13 +164,6 @@ public class CouchbaseQueryEnumerable<T> : IEnumerable<T>, IAsyncEnumerable<T>, 
 
         var coordinator = new SingleQueryResultCoordinator();
 
-        // pendingEntityRow: the most recent row that belonged to the entity currently being
-        // accumulated. The Couchbase SQL generator skips the OwnsMany LEFT JOIN, so each
-        // owner document produces exactly one N1QL row. When the shaper sets ResultReady=false
-        // (expecting more JOIN rows that never arrive) and the outer loop either reads the
-        // next entity's row or hits EOF, CurrentRow has already advanced away from the
-        // current entity's row. We therefore save it here before each read.
-        JsonElement? pendingEntityRow = null;
 
         // coordinator.HasNext carries a buffered row signal set by the shaper (collection navigation
         // case: shaper detects a new root key and buffers the current row for the next iteration).
@@ -309,29 +184,6 @@ public class CouchbaseQueryEnumerable<T> : IEnumerable<T>, IAsyncEnumerable<T>, 
             if (coordinator.ResultReady)
             {
                 coordinator.ResultContext.Values = null;
-                // Use pendingEntityRow if available (entity was accumulated across multiple reads);
-                // fall back to CurrentRow for shapers that complete in a single iteration.
-                var navRow = pendingEntityRow
-                    ?? (reader.CurrentRow is JsonElement r ? r : (JsonElement?)null);
-                if ((_ownedCollectionNavigations.Count > 0 || _ownedReferenceNavigations.Count > 0)
-                    && navRow is JsonElement rowElement
-                    && rowElement.ValueKind == JsonValueKind.Object)
-                {
-                    var applicableCollections = ApplicableOwnedNavigations(_ownedCollectionNavigations, _ownedCollectionsSpanInheritance, result);
-                    if (applicableCollections.Count > 0)
-                    {
-                        _materializer.Populate(result, rowElement, applicableCollections, _couchbaseDbContextOptionsBuilder.FieldNamingPolicy, _couchbaseDbContextOptionsBuilder.SerializerOptions, _ownedNavigationAliases);
-                        _snapshot.Record(result, applicableCollections, _isTracking);
-                    }
-
-                    var applicableReferences = ApplicableOwnedNavigations(_ownedReferenceNavigations, _ownedReferencesSpanInheritance, result);
-                    if (applicableReferences.Count > 0)
-                    {
-                        var touched = _materializer.PopulateReference(result, rowElement, applicableReferences, _couchbaseDbContextOptionsBuilder.FieldNamingPolicy, _couchbaseDbContextOptionsBuilder.SerializerOptions, _ownedNavigationAliases);
-                        RealignTrackedOriginalValues(touched);
-                    }
-                }
-                pendingEntityRow = null;
                 yield return result;
                 hasNext = coordinator.HasNext ?? await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
             }
@@ -343,10 +195,6 @@ public class CouchbaseQueryEnumerable<T> : IEnumerable<T>, IAsyncEnumerable<T>, 
             else
             {
                 // Shaper needs more rows to complete the current entity (collection accumulation).
-                // Save the current row before advancing — it belongs to the entity being built.
-                if (reader.CurrentRow is JsonElement entityRow)
-                    pendingEntityRow = entityRow;
-
                 hasNext = await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
                 if (!hasNext)
                 {
@@ -355,26 +203,6 @@ public class CouchbaseQueryEnumerable<T> : IEnumerable<T>, IAsyncEnumerable<T>, 
                     coordinator.ResultReady = true;
                     var last = _shaper(_relationalQueryContext, reader, coordinator.ResultContext, coordinator);
                     coordinator.ResultContext.Values = null;
-                    // CurrentRow is null at EOF; use pendingEntityRow saved above.
-                    if ((_ownedCollectionNavigations.Count > 0 || _ownedReferenceNavigations.Count > 0)
-                        && pendingEntityRow is JsonElement lastRow
-                        && lastRow.ValueKind == JsonValueKind.Object)
-                    {
-                        var applicableCollections = ApplicableOwnedNavigations(_ownedCollectionNavigations, _ownedCollectionsSpanInheritance, last);
-                        if (applicableCollections.Count > 0)
-                        {
-                            _materializer.Populate(last, lastRow, applicableCollections, _couchbaseDbContextOptionsBuilder.FieldNamingPolicy, _couchbaseDbContextOptionsBuilder.SerializerOptions, _ownedNavigationAliases);
-                            _snapshot.Record(last, applicableCollections, _isTracking);
-                        }
-
-                        var applicableReferences = ApplicableOwnedNavigations(_ownedReferenceNavigations, _ownedReferencesSpanInheritance, last);
-                        if (applicableReferences.Count > 0)
-                        {
-                            var touched = _materializer.PopulateReference(last, lastRow, applicableReferences, _couchbaseDbContextOptionsBuilder.FieldNamingPolicy, _couchbaseDbContextOptionsBuilder.SerializerOptions, _ownedNavigationAliases);
-                            RealignTrackedOriginalValues(touched);
-                        }
-                    }
-                    pendingEntityRow = null;
                     yield return last;
                     // hasNext is false so the outer while exits naturally.
                 }

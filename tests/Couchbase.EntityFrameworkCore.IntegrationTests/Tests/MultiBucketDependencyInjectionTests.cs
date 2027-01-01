@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Couchbase.EntityFrameworkCode.IntegrationTests.Fixtures;
 using Couchbase.EntityFrameworkCore.Extensions;
 using Couchbase.EntityFrameworkCore.Infrastructure;
@@ -27,11 +28,11 @@ public class MultiBucketDependencyInjectionTests(BloggingFixture fixture)
         services.AddCouchbase<PrimaryWidgetContext>(
             NewClusterOptions(),
             o => ConfigureBucket(o, "default"),
-            o => { o.UseCamelCaseNamingConvention(); SuppressManyProvidersWarning(o); });
+            SuppressManyProvidersWarning);
         services.AddCouchbase<SecondaryWidgetContext>(
             NewClusterOptions(),
             o => ConfigureBucket(o, "secondary"),
-            o => { o.UseCamelCaseNamingConvention(); SuppressManyProvidersWarning(o); });
+            SuppressManyProvidersWarning);
 
         await using var provider = services.BuildServiceProvider();
 
@@ -120,10 +121,10 @@ public class MultiBucketDependencyInjectionTests(BloggingFixture fixture)
         // (EF caches internal providers process-wide by connection string/bucket/scope/key).
         services.AddCouchbase<PrimaryWidgetContext>(NewClusterOptions(),
             o => ConfigureBucket(o, "default", "clustershared"),
-            o => { o.UseCamelCaseNamingConvention(); SuppressManyProvidersWarning(o); });
+            SuppressManyProvidersWarning);
         services.AddCouchbase<SecondaryWidgetContext>(NewClusterOptions(),
             o => ConfigureBucket(o, "secondary", "clustershared"),
-            o => { o.UseCamelCaseNamingConvention(); SuppressManyProvidersWarning(o); });
+            SuppressManyProvidersWarning);
 
         await using var provider = services.BuildServiceProvider();
 
@@ -159,10 +160,10 @@ public class MultiBucketDependencyInjectionTests(BloggingFixture fixture)
         });
         services.AddCouchbase<PrimaryWidgetContext>(NewClusterOptions(),
             o => { ConfigureBucket(o, "default"); o.ServiceKey = "clusterA"; },
-            o => { o.UseCamelCaseNamingConvention(); SuppressManyProvidersWarning(o); });
+            SuppressManyProvidersWarning);
         services.AddCouchbase<SecondaryWidgetContext>(NewClusterOptions(),
             o => { ConfigureBucket(o, "secondary"); o.ServiceKey = "clusterB"; },
-            o => { o.UseCamelCaseNamingConvention(); SuppressManyProvidersWarning(o); });
+            SuppressManyProvidersWarning);
 
         await using var provider = services.BuildServiceProvider();
 
@@ -189,6 +190,7 @@ public class MultiBucketDependencyInjectionTests(BloggingFixture fixture)
         options.Scope = scope;
         // Read-after-write consistency so the FindAsync below sees the just-written document.
         options.ScanConsistency = global::Couchbase.Query.QueryScanConsistency.RequestPlus;
+        options.FieldNamingPolicy = JsonNamingPolicy.CamelCase;
     }
 
     // This class deliberately registers many distinct bucket/scope/cluster/ServiceKey

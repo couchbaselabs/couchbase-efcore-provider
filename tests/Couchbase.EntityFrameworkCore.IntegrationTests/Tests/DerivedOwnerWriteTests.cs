@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Couchbase.Core.IO.Transcoders;
 using Couchbase.EntityFrameworkCode.IntegrationTests.Fixtures;
 using Couchbase.EntityFrameworkCore;
 using Couchbase.EntityFrameworkCore.Extensions;
@@ -42,11 +44,11 @@ public class DerivedOwnerWriteTests(BloggingFixture fixture)
             {
                 var collection = (await cluster.BucketAsync(fixture.BucketName))
                     .Scope(fixture.ScopeName).Collection(collectionName);
-                var dogDocument = (await collection.GetAsync("2")).ContentAs<Dictionary<string, object?>>()!;
-                Assert.Equal("Max", dogDocument["Name"]?.ToString());
-                Assert.Equal("b2", dogDocument["Text"]?.ToString());
-                Assert.Equal("c", dogDocument["Color"]?.ToString());
-                Assert.Equal("a", (await collection.GetAsync("1")).ContentAs<Dictionary<string, object?>>()!["Text"]?.ToString());
+                var dogDocument = await ReadDocumentAsync(collection, "2");
+                Assert.Equal("Max", dogDocument.GetProperty("Name").GetString());
+                Assert.Equal("b2", dogDocument.GetProperty("Tag").GetProperty("Text").GetString());
+                Assert.Equal("c", dogDocument.GetProperty("Collar").GetProperty("Color").GetString());
+                Assert.Equal("a", (await ReadDocumentAsync(collection, "1")).GetProperty("Tag").GetProperty("Text").GetString());
             }
             finally
             {
@@ -93,6 +95,13 @@ public class DerivedOwnerWriteTests(BloggingFixture fixture)
         }
     }
 
+    // The document's raw JSON, independent of the cluster's serializer.
+    private static async Task<JsonElement> ReadDocumentAsync(global::Couchbase.KeyValue.ICouchbaseCollection collection, string id)
+    {
+        using var result = await collection.GetAsync(id, new global::Couchbase.KeyValue.GetOptions().Transcoder(new RawJsonTranscoder()));
+        return JsonDocument.Parse(result.ContentAs<byte[]>()).RootElement.Clone();
+    }
+
     public class Animal
     {
         public int Id { get; set; }
@@ -105,8 +114,7 @@ public class DerivedOwnerWriteTests(BloggingFixture fixture)
         public Collar Collar { get; set; } = null!;
     }
 
-    // The asserts read the owned values as flat document fields (Text, Color). CBEF-136 plans to
-    // prefix owned fields (for example Tag_Text), so these asserts change with it.
+    // Each owned value is a nested object in the document: {"Tag": {"Text": ...}, "Collar": {...}}.
     public class Collar
     {
         public string Color { get; set; } = string.Empty;
